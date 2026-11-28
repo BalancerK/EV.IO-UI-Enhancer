@@ -22717,6 +22717,49 @@ var EvioSim = (() => {
   }, (v2) => {
     INPUT_PLAYBACK_MAX_BACKLOG = v2;
   });
+  var INPUT_PLAYBACK_SHRINK_SEC = define({
+    key: "inputPlaybackShrinkSec",
+    env: "EVIO_INPUT_PLAYBACK_SHRINK_SEC",
+    type: "number",
+    def: 2,
+    min: 0,
+    max: 60,
+    category: "Netcode",
+    label: "Playback: shed unused delay every N s (0 = never)",
+    desc: "With inputPlayback, if a player's queue never got shorter than inputPlaybackKeep ticks over this window, the excess is played off at two ticks per server tick. 0 disables it."
+  }, (v2) => {
+    INPUT_PLAYBACK_SHRINK_SEC = v2;
+  });
+  var INPUT_PLAYBACK_KEEP = define({
+    key: "inputPlaybackKeep",
+    env: "EVIO_INPUT_PLAYBACK_KEEP",
+    type: "int",
+    def: 1,
+    min: 0,
+    max: 20,
+    category: "Netcode",
+    label: "Playback: ticks of slack kept when shedding delay",
+    desc: "Shedding stops this many ticks above the shallowest the queue got, so the next packet arriving a little late does not find it empty."
+  }, (v2) => {
+    INPUT_PLAYBACK_KEEP = v2;
+  });
+  function playbackDrain(session, backlog) {
+    if (INPUT_PLAYBACK_SHRINK_SEC > 0) {
+      session._pbMin = Math.min(session._pbMin === void 0 ? Infinity : session._pbMin, Math.max(0, backlog));
+      session._pbTicks = (session._pbTicks || 0) + 1;
+      if (session._pbTicks >= Math.max(1, Math.round(INPUT_PLAYBACK_SHRINK_SEC * 20))) {
+        session._pbShed = Math.max(0, session._pbMin - INPUT_PLAYBACK_KEEP);
+        session._pbTicks = 0;
+        session._pbMin = Infinity;
+      }
+    }
+    if (backlog <= 0) return 0;
+    if (session._pbShed > 0 && backlog >= 2) {
+      session._pbShed--;
+      return 2;
+    }
+    return 1;
+  }
   var INPUT_QUEUE_MAX_TICKS = define({
     key: "inputQueueMaxTicks",
     env: "EVIO_INPUT_QUEUE_MAX_TICKS",
@@ -27824,7 +27867,7 @@ var EvioSim = (() => {
     let rawBacklog = q2.length - INPUT_BUFFER_DEPTH;
     if (rawBacklog < 1) rawBacklog = 0;
     rawBacklog = Math.min(rawBacklog, q2.length);
-    const n3 = !INPUT_PLAYBACK ? Math.min(rawBacklog, INPUT_BUFFER_MAX_CATCHUP) : rawBacklog > INPUT_PLAYBACK_MAX_BACKLOG ? Math.min(rawBacklog - INPUT_PLAYBACK_MAX_BACKLOG + 1, INPUT_BUFFER_MAX_CATCHUP) : rawBacklog > 0 ? 1 : 0;
+    const n3 = !INPUT_PLAYBACK ? Math.min(rawBacklog, INPUT_BUFFER_MAX_CATCHUP) : rawBacklog > INPUT_PLAYBACK_MAX_BACKLOG ? Math.min(rawBacklog - INPUT_PLAYBACK_MAX_BACKLOG + 1, INPUT_BUFFER_MAX_CATCHUP) : playbackDrain(session, rawBacklog);
     if (n3 > 0) session._procCount = (session._procCount || 0) + n3;
     if (n3 > 0) _addSimSubTiming("catchupTicks", n3);
     if (rawBacklog > 0) {
