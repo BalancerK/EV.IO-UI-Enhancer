@@ -469,6 +469,40 @@ let INPUT_BUFFER_MAX_CATCHUP = S.define({
       + "EVERYONE over one bad connection's catch-up burst. 16 is already measured safe; raise "
       + "further only with a fresh live measurement in hand.",
 }, (v) => { INPUT_BUFFER_MAX_CATCHUP = v; });
+// ── Input playback (what the official server does with a bursty connection) ────────────────────
+// Measured on an official lobby with a second test client whose uplink was held and released in
+// 150-400 ms bursts: official shows that player moving at full speed every tick (median step
+// 0.45 u, 1.7% frozen ticks, no catch-up jumps), simply LATER — median 272 ms behind where the player
+// really is. It plays the queued input back one tick per server tick, like a jitter buffer.
+//
+// This server used to drain the whole backlog at once (up to inputBufferMaxCatchup ticks), so the
+// player's true position jumped ahead after every burst; peers were then shown a separate smoothed
+// position gliding toward it (the "floating" player) while hits were checked against the true one,
+// which on a laggy player is far from where anyone sees them. Same test against this server: 11.5%
+// frozen ticks, 454 ms median delay, and 0 hits in 250 shots on target.
+//
+// With playback on, one client tick is simulated per server tick. A backlog beyond
+// inputPlaybackMaxBacklog is caught up (a player whose clock runs fast, or a long stall), so the
+// player never falls further behind than that. The queue does not shrink below what a burst left it
+// at (input arrives and leaves at one tick per tick), so this cap IS the worst-case added delay:
+// 12 ticks measured 601 ms behind with 0.8% frozen ticks; shrinking the queue whenever it had not run
+// dry for 1-3 s cut that to ~420-475 ms but froze the player on 21-27% of ticks, because random burst
+// gaps then outran the queue. 8 ticks (400 ms) still covers a 400 ms burst gap.
+let INPUT_PLAYBACK = S.define({
+  key: "inputPlayback", env: "EVIO_INPUT_PLAYBACK", type: "bool", def: true,
+  category: "Netcode", label: "Play queued input back one tick per tick (official)",
+  desc: "true (default): a bursty connection's input is simulated one client tick per server tick, "
+      + "so the player moves smoothly at full speed, delayed by their own lag, as on official. "
+      + "false: drain the backlog immediately (up to inputBufferMaxCatchup per tick).",
+}, (v) => { INPUT_PLAYBACK = v; });
+let INPUT_PLAYBACK_MAX_BACKLOG = S.define({
+  key: "inputPlaybackMaxBacklog", env: "EVIO_INPUT_PLAYBACK_MAX_BACKLOG", type: "int", def: 8, min: 1, max: 60,
+  category: "Netcode", label: "Playback: max backlog before catching up (ticks)",
+  desc: "With inputPlayback, a queue longer than this (8 ticks = 400 ms) is caught up, at most "
+      + "inputBufferMaxCatchup ticks per server tick, so a lagging player stays within this much of "
+      + "their own input.",
+}, (v) => { INPUT_PLAYBACK_MAX_BACKLOG = v; });
+
 // REPORTED SYMPTOM this exists to fix: "under intense combat with not-so-good internet, tick
 // desync sometimes happened — the player still at tick 1 but the server already at tick 100 — and
 // it takes a very long time to reconcile back."
@@ -4263,6 +4297,19 @@ function positionAtTickInterp(session, prevTick, currTick, alpha) {
 // registration (recordPositionSnapshot/positionAtTick) reads the true simulated position, never this
 // smoothed one. Genuine instant repositioning (teleporter, respawn, admin teleport) SNAPS instead of
 // easing — those are meant to look instantaneous, not like a fast slide.
+// Master switch. Off (default) = peers are sent the player's TRUE position every tick, as official
+// does: their client interpolates between the last two, and the hit rewind uses that same path, so
+// what a shooter sees is what the server checks. With input playback on, a bursty player's true
+// position already moves smoothly, so there is no jump left to hide. On = the smoothed, speed-capped
+// broadcast position below (laggy players glide, and hits on them are checked against a position
+// nobody sees).
+let PEER_SMOOTHING = S.define({
+  key: "peerSmoothing", env: "EVIO_PEER_SMOOTHING", type: "bool", def: false,
+  category: "Netcode", label: "Smooth peers' broadcast position",
+  desc: "false (default, official): peers see each player's true position. true: a separate "
+      + "smoothed position that glides toward it (hides catch-up jumps, but hits are checked against "
+      + "the true position).",
+}, (v) => { PEER_SMOOTHING = v; });
 let PEER_SMOOTH_MAX_SPEED = S.define({
   key: "peerSmoothMaxSpeed", env: "EVIO_PEER_SMOOTH_MAX_SPEED", type: "number", def: 40, min: 5, max: 500,
   category: "Netcode", label: "Peer broadcast max speed (u/s) — fallback",
@@ -6741,7 +6788,11 @@ function processBufferedTick(session, globalTick, sessions) {
   let rawBacklog = q.length - INPUT_BUFFER_DEPTH;
   if (rawBacklog < 1) rawBacklog = 0;
   rawBacklog = Math.min(rawBacklog, q.length);
-  const n = Math.min(rawBacklog, INPUT_BUFFER_MAX_CATCHUP);
+  const n = !INPUT_PLAYBACK
+    ? Math.min(rawBacklog, INPUT_BUFFER_MAX_CATCHUP)
+    : rawBacklog > INPUT_PLAYBACK_MAX_BACKLOG
+      ? Math.min(rawBacklog - INPUT_PLAYBACK_MAX_BACKLOG + 1, INPUT_BUFFER_MAX_CATCHUP)
+      : (rawBacklog > 0 ? 1 : 0);
   if (n > 0) session._procCount = (session._procCount || 0) + n;
   if (n > 0) _addSimSubTiming("catchupTicks", n);
   // Peak-with-decay burst tracker. Feeds the adaptive peer-smoothing cap (see peerSmoothCapFor) and
@@ -11130,6 +11181,13 @@ function startServer() {
     _phase("peerSmoothing", () => {
       for (const s of sessions.values()) {
         if (!s.accepted || !s.playerState) continue;
+        if (!PEER_SMOOTHING) {
+          // Official: peers see the true position (see PEER_SMOOTHING).
+          const ps = s.playerState, p = ps.position;
+          if (p && Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z)) ps._broadcastPos = { x: p.x, y: p.y, z: p.z };
+          if (s._peerReplayQueue) s._peerReplayQueue.length = 0;
+          continue;
+        }
         updateBroadcastPosition(s.playerState, dtSeconds, peerSmoothCapFor(s), popReplayTarget(s), !s._drainedThisTick);
       }
     });

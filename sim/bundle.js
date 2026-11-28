@@ -22693,6 +22693,30 @@ var EvioSim = (() => {
   }, (v2) => {
     INPUT_BUFFER_MAX_CATCHUP = v2;
   });
+  var INPUT_PLAYBACK = define({
+    key: "inputPlayback",
+    env: "EVIO_INPUT_PLAYBACK",
+    type: "bool",
+    def: true,
+    category: "Netcode",
+    label: "Play queued input back one tick per tick (official)",
+    desc: "true (default): a bursty connection's input is simulated one client tick per server tick, so the player moves smoothly at full speed, delayed by their own lag, as on official. false: drain the backlog immediately (up to inputBufferMaxCatchup per tick)."
+  }, (v2) => {
+    INPUT_PLAYBACK = v2;
+  });
+  var INPUT_PLAYBACK_MAX_BACKLOG = define({
+    key: "inputPlaybackMaxBacklog",
+    env: "EVIO_INPUT_PLAYBACK_MAX_BACKLOG",
+    type: "int",
+    def: 8,
+    min: 1,
+    max: 60,
+    category: "Netcode",
+    label: "Playback: max backlog before catching up (ticks)",
+    desc: "With inputPlayback, a queue longer than this (8 ticks = 400 ms) is caught up, at most inputBufferMaxCatchup ticks per server tick, so a lagging player stays within this much of their own input."
+  }, (v2) => {
+    INPUT_PLAYBACK_MAX_BACKLOG = v2;
+  });
   var INPUT_QUEUE_MAX_TICKS = define({
     key: "inputQueueMaxTicks",
     env: "EVIO_INPUT_QUEUE_MAX_TICKS",
@@ -26091,6 +26115,17 @@ var EvioSim = (() => {
       z: a2.z + (b2.z - a2.z) * alpha
     };
   }
+  var PEER_SMOOTHING = define({
+    key: "peerSmoothing",
+    env: "EVIO_PEER_SMOOTHING",
+    type: "bool",
+    def: false,
+    category: "Netcode",
+    label: "Smooth peers' broadcast position",
+    desc: "false (default, official): peers see each player's true position. true: a separate smoothed position that glides toward it (hides catch-up jumps, but hits are checked against the true position)."
+  }, (v2) => {
+    PEER_SMOOTHING = v2;
+  });
   var PEER_SMOOTH_MAX_SPEED = define({
     key: "peerSmoothMaxSpeed",
     env: "EVIO_PEER_SMOOTH_MAX_SPEED",
@@ -27789,7 +27824,7 @@ var EvioSim = (() => {
     let rawBacklog = q2.length - INPUT_BUFFER_DEPTH;
     if (rawBacklog < 1) rawBacklog = 0;
     rawBacklog = Math.min(rawBacklog, q2.length);
-    const n3 = Math.min(rawBacklog, INPUT_BUFFER_MAX_CATCHUP);
+    const n3 = !INPUT_PLAYBACK ? Math.min(rawBacklog, INPUT_BUFFER_MAX_CATCHUP) : rawBacklog > INPUT_PLAYBACK_MAX_BACKLOG ? Math.min(rawBacklog - INPUT_PLAYBACK_MAX_BACKLOG + 1, INPUT_BUFFER_MAX_CATCHUP) : rawBacklog > 0 ? 1 : 0;
     if (n3 > 0) session._procCount = (session._procCount || 0) + n3;
     if (n3 > 0) _addSimSubTiming("catchupTicks", n3);
     if (rawBacklog > 0) {
@@ -31294,6 +31329,12 @@ var EvioSim = (() => {
       _phase("peerSmoothing", () => {
         for (const s2 of sessions.values()) {
           if (!s2.accepted || !s2.playerState) continue;
+          if (!PEER_SMOOTHING) {
+            const ps2 = s2.playerState, p2 = ps2.position;
+            if (p2 && Number.isFinite(p2.x) && Number.isFinite(p2.y) && Number.isFinite(p2.z)) ps2._broadcastPos = { x: p2.x, y: p2.y, z: p2.z };
+            if (s2._peerReplayQueue) s2._peerReplayQueue.length = 0;
+            continue;
+          }
           updateBroadcastPosition(s2.playerState, dtSeconds, peerSmoothCapFor(s2), popReplayTarget(s2), !s2._drainedThisTick);
         }
       });
