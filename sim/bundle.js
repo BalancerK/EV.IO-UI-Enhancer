@@ -22743,6 +22743,24 @@ var EvioSim = (() => {
   }, (v2) => {
     INPUT_PLAYBACK_KEEP = v2;
   });
+  var DEATH_PLAYER_CLOCK = define({
+    key: "deathPlayerClock",
+    env: "EVIO_DEATH_PLAYER_CLOCK",
+    type: "bool",
+    def: true,
+    category: "Netcode",
+    label: "Count a player's death timer in their own ticks",
+    desc: "true: a dead player's respawn wait counts the ticks of input played for them, as their own client counts it, so a laggy player respawns on the tick their client expects. false: it counts server ticks (bots always do)."
+  }, (v2) => {
+    DEATH_PLAYER_CLOCK = v2;
+  });
+  function noteClientTickPlayed(playerState) {
+    if (playerState) playerState._ctPlayed = (playerState._ctPlayed || 0) + 1;
+  }
+  function deathTicksOnPlayerClock(playerState) {
+    if (!playerState || !playerState._deathPlayerClocked || !Number.isFinite(playerState._deathAtCt)) return null;
+    return Math.max(0, (playerState._ctPlayed || 0) - playerState._deathAtCt);
+  }
   function playbackDrain(session, backlog) {
     if (INPUT_PLAYBACK_SHRINK_SEC > 0) {
       session._pbMin = Math.min(session._pbMin === void 0 ? Infinity : session._pbMin, Math.max(0, backlog));
@@ -26115,6 +26133,8 @@ var EvioSim = (() => {
     if (victim.healthPoints <= 0 && victim.deathStateTimer <= 0) {
       victim.deathStateTimer = 1;
       victim._deathTick = _live.globalTick || 0;
+      victim._deathAtCt = victim._ctPlayed || 0;
+      victim._deathAtCtFresh = true;
       victim.killStreak = 0;
       if (attacker && attacker !== victim) {
         attacker.multiKill = attacker.ticksSinceKill < MULTIKILL_WINDOW ? (attacker.multiKill || 1) + 1 : 1;
@@ -27458,8 +27478,22 @@ var EvioSim = (() => {
         applyDamage(p2, 999, null);
         console.log(`[evio-local] fall death at y=${p2.position.y.toFixed(1)}`);
       }
-      if (p2.deathStateTimer <= 0) continue;
-      p2.deathStateTimer += 1;
+      if (p2.deathStateTimer <= 0) {
+        p2._deathPlayerClocked = false;
+        continue;
+      }
+      if (p2.deathStateTimer === 1) {
+        if (!p2._deathAtCtFresh) p2._deathAtCt = p2._ctPlayed || 0;
+        p2._deathAtCtFresh = false;
+      }
+      const wasClocked = !!p2._deathPlayerClocked;
+      const inputFlowing = Number.isFinite(s2._lastInputMs) && Date.now() - s2._lastInputMs < Math.max(1e3, IDLE_SIM_GRACE_TICKS * TICK_MS);
+      p2._deathPlayerClocked = DEATH_PLAYER_CLOCK && INPUT_PLAYBACK && !s2.isBot && inputFlowing && Number.isFinite(p2._deathAtCt);
+      if (p2._deathPlayerClocked && !wasClocked && p2.deathStateTimer > 1) {
+        p2._deathAtCt = (p2._ctPlayed || 0) - (p2.deathStateTimer - 1);
+      }
+      if (p2._deathPlayerClocked) p2.deathStateTimer = 2 + deathTicksOnPlayerClock(p2);
+      else p2.deathStateTimer += 1;
       if (GAME_MODE === "survival" && !s2.isBot) {
         if (p2.deathStateTimer > SURVIVAL_BLEEDOUT_TICKS) s2.survivalOut = true;
       } else if (GAME_MODE === "survival" && s2.isSurvivalBot) {
@@ -28065,6 +28099,7 @@ var EvioSim = (() => {
         session._idleSimStartTick = globalTick;
       }
       {
+        noteClientTickPlayed(playerState);
         try {
           integratePlayerSim(playerState, TICK_MS / 1e3, globalTick, []);
           recordPositionSnapshot(session, globalTick);
@@ -28086,6 +28121,7 @@ var EvioSim = (() => {
     session._idleSimStartTick = 0;
     for (let i2 = 0; i2 < n3; i2++) {
       const batch = q2.shift();
+      noteClientTickPlayed(playerState);
       try {
         if (session._carryFrames && session._carryFrames.length) {
           batch.frames = session._carryFrames.concat(batch.frames);
@@ -29035,7 +29071,10 @@ var EvioSim = (() => {
   }
   function deathWireTicks(playerState) {
     const dead = playerState.deathStateTimer > 0 || playerState.healthPoints <= 0;
-    if (!dead || !Number.isFinite(playerState._deathTick)) return null;
+    if (!dead) return null;
+    const own = deathTicksOnPlayerClock(playerState);
+    if (own !== null) return own;
+    if (!Number.isFinite(playerState._deathTick)) return null;
     return Math.max(0, (_live.globalTick || 0) - playerState._deathTick);
   }
   function appendPlayerTickBody(body, playerId, playerState = createPlayerSimState()) {

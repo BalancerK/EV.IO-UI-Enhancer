@@ -520,6 +520,32 @@ let INPUT_PLAYBACK_KEEP = S.define({
   desc: "Shedding stops this many ticks above the shallowest the queue got, so the next packet "
       + "arriving a little late does not find it empty.",
 }, (v) => { INPUT_PLAYBACK_KEEP = v; });
+// ── Death timer on the player's own clock ──────────────────────────────────────────────────────
+// A dead player's client counts its own death timer (deadCounter / Qpjho15) once per CLIENT tick:
+// its movement step opens with `if (Qpjho15 > 0) return void Qpjho15++`. The server counted it once
+// per SERVER tick. With inputPlayback a laggy player's input sits in a queue, so the state we send
+// for their client tick T is several server ticks newer than T — after a death the server respawned
+// them while their client, at the tick we labelled, still counted itself dead. Measured on the VPS
+// under 150-400 ms bursts: every death was followed by ~2 s of failed comparisons (a correction on
+// almost every check), 58% of all checks in one run where the player died repeatedly.
+// So for real players the timer advances per client tick consumed, like movement does.
+let DEATH_PLAYER_CLOCK = S.define({
+  key: "deathPlayerClock", env: "EVIO_DEATH_PLAYER_CLOCK", type: "bool", def: true,
+  category: "Netcode", label: "Count a player's death timer in their own ticks",
+  desc: "true: a dead player's respawn wait counts the ticks of input played for them, as their own "
+      + "client counts it, so a laggy player respawns on the tick their client expects. "
+      + "false: it counts server ticks (bots always do).",
+}, (v) => { DEATH_PLAYER_CLOCK = v; });
+// One client tick of this player has been played (or idle-simulated in its place).
+function noteClientTickPlayed(playerState) {
+  if (playerState) playerState._ctPlayed = (playerState._ctPlayed || 0) + 1;
+}
+// Client ticks played since this player was killed, or null when the timer runs on server ticks.
+function deathTicksOnPlayerClock(playerState) {
+  if (!playerState || !playerState._deathPlayerClocked || !Number.isFinite(playerState._deathAtCt)) return null;
+  return Math.max(0, (playerState._ctPlayed || 0) - playerState._deathAtCt);
+}
+
 function playbackDrain(session, backlog) {
   if (INPUT_PLAYBACK_SHRINK_SEC > 0) {
     session._pbMin = Math.min(session._pbMin === undefined ? Infinity : session._pbMin, Math.max(0, backlog));
@@ -4242,6 +4268,8 @@ function applyDamage(victim, amount, attacker, opts) {
     victim.deathStateTimer = 1;
     // The server tick of the kill, for what the client is told (see deathWireTicks).
     victim._deathTick = _live.globalTick || 0;
+    victim._deathAtCt = victim._ctPlayed || 0;   // ...and on the player's own clock (deathPlayerClock)
+    victim._deathAtCtFresh = true;
     victim.killStreak = 0;   // dying ends the streak (bundle :34440)
     // The KILLER's post-kill regen window starts here (bundle :34437 sets Qezc1on = 0).
     if (attacker && attacker !== victim) {
@@ -6153,8 +6181,28 @@ function processDeathRespawn(sessions) {
       applyDamage(p, 999, null);   // world kill: counts a death, credits no one
       console.log(`[evio-local] fall death at y=${p.position.y.toFixed(1)}`);
     }
-    if (p.deathStateTimer <= 0) continue;
-    p.deathStateTimer += 1;
+    if (p.deathStateTimer <= 0) { p._deathPlayerClocked = false; continue; }
+    // First tick of this death. applyDamage marks the client tick of the kill; any other way of
+    // dying (an admin kill sets the timer directly) starts the count here, never from an old death.
+    if (p.deathStateTimer === 1) {
+      if (!p._deathAtCtFresh) p._deathAtCt = p._ctPlayed || 0;
+      p._deathAtCtFresh = false;
+    }
+    // Real players under inputPlayback: count the client ticks played since the kill (see
+    // DEATH_PLAYER_CLOCK). 2 + played matches the server-clock path, which is 2 on the kill tick.
+    // Only while their input is arriving: a client that has gone quiet plays no ticks, and must
+    // still respawn on time (the idle simulation, which plays ticks for it, starts only after a
+    // grace period). Switching clocks mid-death carries the count on rather than jumping.
+    const wasClocked = !!p._deathPlayerClocked;
+    const inputFlowing = Number.isFinite(s._lastInputMs)
+      && Date.now() - s._lastInputMs < Math.max(1000, IDLE_SIM_GRACE_TICKS * TICK_MS);
+    p._deathPlayerClocked = DEATH_PLAYER_CLOCK && INPUT_PLAYBACK && !s.isBot && inputFlowing
+      && Number.isFinite(p._deathAtCt);
+    if (p._deathPlayerClocked && !wasClocked && p.deathStateTimer > 1) {
+      p._deathAtCt = (p._ctPlayed || 0) - (p.deathStateTimer - 1);   // continue one past the server count
+    }
+    if (p._deathPlayerClocked) p.deathStateTimer = 2 + deathTicksOnPlayerClock(p);
+    else p.deathStateTimer += 1;
     if (GAME_MODE === "survival" && !s.isBot) {
       // A real player who dies is DOWNED, not instantly out — see tickSurvivalRevives, which
       // runs right after this phase and can clear deathStateTimer back to 0 if a teammate
@@ -7044,6 +7092,7 @@ function processBufferedTick(session, globalTick, sessions) {
       session._idleSimStartTick = globalTick;
     }
     {
+      noteClientTickPlayed(playerState);   // an idle tick stands in for a client tick (death timer)
       try {
         integratePlayerSim(playerState, TICK_MS / 1000, globalTick, []);
         // Keep feeding the lag-comp ring: a shooter rewinding to where they saw this player still
@@ -7079,6 +7128,7 @@ function processBufferedTick(session, globalTick, sessions) {
 
   for (let i = 0; i < n; i++) {
     const batch = q.shift();
+    noteClientTickPlayed(playerState);
     // ── Why this is wrapped, and why the echo advances in `finally` ──────────────────────────
     // The client's reconciler is TICK-INDEXED: it looks up its own prediction by the client tick
     // the server echoes back. The batch is already shift()ed off the queue by this point, so if
@@ -8242,7 +8292,10 @@ function _cachedPlayerBlock(playerId, playerState, tick, variant = "self") {
 // the kill and is advanced again before the tick is sent. null = not dead / no recorded death.
 function deathWireTicks(playerState) {
   const dead = playerState.deathStateTimer > 0 || playerState.healthPoints <= 0;
-  if (!dead || !Number.isFinite(playerState._deathTick)) return null;
+  if (!dead) return null;
+  const own = deathTicksOnPlayerClock(playerState);
+  if (own !== null) return own;
+  if (!Number.isFinite(playerState._deathTick)) return null;
   return Math.max(0, (_live.globalTick || 0) - playerState._deathTick);
 }
 function appendPlayerTickBody(body, playerId, playerState = createPlayerSimState()) {
