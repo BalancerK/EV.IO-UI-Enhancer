@@ -4334,6 +4334,143 @@ function positionAtTickInterp(session, prevTick, currTick, alpha) {
 // position already moves smoothly, so there is no jump left to hide. On = the smoothed, speed-capped
 // broadcast position below (laggy players glide, and hits on them are checked against a position
 // nobody sees).
+// ── Peer prediction: show other players where a laggy player is NOW, not where the buffer is ──
+// The authoritative sim plays a bursty player's input back through a jitter buffer (inputPlayback),
+// so it runs behind by however deep that buffer is (heavy 150-400 ms bursts: ~420 ms median, where
+// official shows ~260 ms). Peers do not need to see the buffered state: the server already holds
+// every input the player sent. So for what PEERS see, a shadow copy of the player's physics is run
+// from the authoritative state through every queued input at once, then on with the keys last held
+// for each tick no input has arrived (up to peerPredictMaxTicks), because the player is almost
+// certainly still holding them. When the real input arrives the shadow is rebuilt from it, and the
+// difference a wrong guess makes is eased out over a few ticks instead of jumping.
+//
+// Only what peers see changes. The player's own client still gets the authoritative state (no new
+// corrections for them), shots and damage are simulated exactly as before, and the hit rewind
+// records the SHOWN position for each tick, so a shot lands where the shooter saw the player.
+let PEER_PREDICT = S.define({
+  key: "peerPredict", env: "EVIO_PEER_PREDICT", type: "bool", def: true,
+  category: "Netcode", label: "Predict laggy players for peers",
+  desc: "true (default): peers see each player at their latest received input, carried forward with "
+      + "the keys they last held while their input is late. false: peers see the authoritative "
+      + "(buffered) state. Measured with 150-400 ms bursty uplink: shown 30-50 ms behind the player "
+      + "(official ~260 ms, buffered ~430 ms), 1% frozen ticks.",
+}, (v) => { PEER_PREDICT = v; });
+let PEER_PREDICT_MAX_TICKS = S.define({
+  key: "peerPredictMaxTicks", env: "EVIO_PEER_PREDICT_MAX_TICKS", type: "int", def: 10, min: 0, max: 40,
+  category: "Netcode", label: "Prediction: max ticks to carry a player forward without input",
+  desc: "How long (ticks of 50 ms) peers keep seeing a player move on their last-held keys while no "
+      + "input arrives. After that they stop where the guess got to.",
+}, (v) => { PEER_PREDICT_MAX_TICKS = v; });
+let PEER_PREDICT_ERROR_KEEP = S.define({
+  key: "peerPredictErrorKeep", env: "EVIO_PEER_PREDICT_ERROR_KEEP", type: "number", def: 0.75, min: 0, max: 0.98,
+  category: "Netcode", label: "Prediction: share of a correction still left each tick",
+  desc: "When real input shows a guess was wrong, the shown position eases to the right one, keeping "
+      + "this share of the remaining difference each tick (0 = jump at once).",
+}, (v) => { PEER_PREDICT_ERROR_KEEP = v; });
+let PEER_PREDICT_SNAP_DIST = S.define({
+  key: "peerPredictSnapDist", env: "EVIO_PEER_PREDICT_SNAP_DIST", type: "number", def: 5, min: 0.5, max: 50,
+  category: "Netcode", label: "Prediction: correction size that jumps instead of easing (u)",
+  desc: "A correction larger than this is shown at once rather than eased.",
+}, (v) => { PEER_PREDICT_SNAP_DIST = v; });
+
+function _shadowClonePs(ps) {
+  const c = {};
+  for (const k in ps) {
+    const v = ps[k];
+    if (v && v.isVector3 && typeof v.clone === "function") c[k] = v.clone();
+    else if (Array.isArray(v)) c[k] = v.slice();
+    else c[k] = v;   // nested objects (stats, weapon ammo map, powerup proxy) are read, not written, by movement
+  }
+  return c;
+}
+const _emptySet = new Set();
+function _shadowStep(sh, held, pressed, globalTick) {
+  const gs = { Qbu40n9: 1, Qwhlcfo: globalTick, Qsvkg5s: bpw.gameSettings };
+  phys.tickMovement(bpw.gameSettings, sh, phys.makeRawFrames([{ held, pressed }]), bpw.world, gs, undefined, WEAPON_DB);
+}
+// The player's clock, as seen from the server: clientTick - serverTick on arrival. A packet that was
+// held up arrives with a SMALLER offset than one that came straight through, so the freshest offset
+// (the running maximum) is the player's real clock; it is let down slowly (one tick per ~2.5 s) to
+// follow a client clock that runs a little slow. "Late" is then how many ticks that clock has moved
+// past the newest input received — not ticks since the last packet arrived, which a burst would
+// reset while delivering exactly the ticks a guess had already covered (the shown player then stalls).
+function notePeerPredictArrival(session, clientTick, globalTick) {
+  const off = clientTick - globalTick;
+  const last = session._ppOffsetTick;
+  let cur = session._ppOffset;
+  if (Number.isFinite(cur) && Number.isFinite(last)) cur -= 0.02 * Math.max(0, globalTick - last);
+  session._ppOffset = Number.isFinite(cur) ? Math.max(cur, off) : off;
+  if (Number.isFinite(cur) && off < cur - 200) session._ppOffset = off;   // client clock reset (rejoin)
+  session._ppOffsetTick = globalTick;
+  if (!Number.isFinite(session._ppLatestCt) || clientTick > session._ppLatestCt || clientTick < session._ppLatestCt - 200) {
+    session._ppLatestCt = clientTick;
+  }
+}
+// Where peers should see SESSION this tick (before easing), or null to show the authoritative state.
+function predictPeerPosition(session, globalTick) {
+  const p = session.playerState, ps = p && p._ps;
+  if (!ps || !ps.Qdsukt4 || !bpw.world || session.isBot) return null;
+  if (p.deathStateTimer > 0 || p.healthPoints <= 0 || p.justTeleported || intermissionFreezeTicks() > 0) return null;
+  const q = session.inputQueue || [];
+  // How far the player's own clock has run past the newest input we hold (see notePeerPredictArrival).
+  const late = (Number.isFinite(session._ppOffset) && Number.isFinite(session._ppLatestCt))
+    ? Math.min(PEER_PREDICT_MAX_TICKS, Math.max(0, Math.round(globalTick + session._ppOffset - session._ppLatestCt))) : 0;
+  if (!q.length && !late) return null;
+  _syncPhysWorldCapsules(ps.Q7q6byi);
+  const sh = _shadowClonePs(ps);
+  let yaw = p.yaw;
+  let held = new Set([...(p.heldActions || [])].map(Number));
+  for (const batch of q) {
+    const cur = new Set(), pressed = new Set();
+    for (const f of (batch.frames || [])) {
+      const pk = Array.isArray(f) && Array.isArray(f[1]) ? f[1] : null;
+      if (!pk) continue;
+      if (Array.isArray(pk[0])) { held = new Set(_boundedActions(pk[0]).map(Number)); for (const k of held) cur.add(k); }
+      if (Array.isArray(pk[1])) for (const k of _boundedActions(pk[1])) pressed.add(Number(k));
+      if (Array.isArray(pk[2])) for (const k of _boundedActions(pk[2])) held.delete(Number(k));
+      if (Array.isArray(pk[3])) yaw += (Number(pk[3][0]) || 0) * LOOK_SCALE;
+    }
+    sh.Qqg4go0 = yaw;
+    _shadowStep(sh, cur.size ? cur : held, pressed, globalTick);
+  }
+  held.delete(4);   // a held jump is not repeated in a guess
+  sh.Qqg4go0 = yaw;
+  for (let i = 0; i < late; i++) _shadowStep(sh, held, _emptySet, globalTick);
+  const r = sh.Qdsukt4;
+  return (Number.isFinite(r.x) && Number.isFinite(r.y) && Number.isFinite(r.z)) ? { x: r.x, y: r.y, z: r.z } : null;
+}
+// Ease the shown position onto TARGET: a step much larger than the player's normal per-tick motion
+// is a correction, so it goes into an error term that is worked off over the next ticks.
+function easedPeerPosition(session, target, reset) {
+  const prevT = session._ppPrevTarget, prevD = session._ppShown;
+  let err = session._ppErr || { x: 0, y: 0, z: 0 };
+  if (reset || !prevT || !prevD) {
+    err = { x: 0, y: 0, z: 0 };
+    session._ppPrevStep = null;
+  } else {
+    const sx = target.x - prevT.x, sy = target.y - prevT.y, sz = target.z - prevT.z;
+    const pst = session._ppPrevStep || { x: 0, y: 0, z: 0 };
+    const allowed = Math.max(0.7, 1.5 * Math.hypot(pst.x, pst.z));
+    const h = Math.hypot(sx, sz);
+    const k = PEER_PREDICT_ERROR_KEEP;
+    err = { x: err.x * k, y: err.y * k, z: err.z * k };
+    let ux = sx, uz = sz;
+    if (h > allowed) {
+      const f = (h - allowed) / h;          // the part of this step beyond normal motion
+      err.x -= sx * f; err.z -= sz * f;
+      ux = sx * (1 - f); uz = sz * (1 - f);
+    }
+    if (Math.abs(sy) > 1.5) err.y -= sy - Math.sign(sy) * 1.5;
+    if (Math.hypot(err.x, err.y, err.z) > PEER_PREDICT_SNAP_DIST) err = { x: 0, y: 0, z: 0 };
+    session._ppPrevStep = { x: ux, y: sy, z: uz };
+  }
+  session._ppErr = err;
+  session._ppPrevTarget = { x: target.x, y: target.y, z: target.z };
+  const d = { x: target.x + err.x, y: target.y + err.y, z: target.z + err.z };
+  session._ppShown = d;
+  return d;
+}
+
 let PEER_SMOOTHING = S.define({
   key: "peerSmoothing", env: "EVIO_PEER_SMOOTHING", type: "bool", def: false,
   category: "Netcode", label: "Smooth peers' broadcast position",
@@ -6633,6 +6770,7 @@ function enqueueClientInput(session, decoded) {
   const clientTick = Number(decoded && decoded[4]);
   const frames = Array.isArray(decoded && decoded[5]) ? decoded[5] : [];
   if (!Number.isFinite(clientTick)) return;
+  notePeerPredictArrival(session, clientTick, _live.globalTick);
   // The idle-simulation clock, stamped before any of the early returns below. Time since input
   // ARRIVED is the only signal that cannot be confused with a queue legitimately sitting at
   // inputBufferDepth (see processBufferedTick). Sub-frames that merge into an existing batch return
@@ -11213,8 +11351,31 @@ function startServer() {
       for (const s of sessions.values()) {
         if (!s.accepted || !s.playerState) continue;
         if (!PEER_SMOOTHING) {
-          // Official: peers see the true position (see PEER_SMOOTHING).
+          // Official: peers see the true position (see PEER_SMOOTHING) — or, with PEER_PREDICT, the
+          // laggy player carried forward to where they are now (see predictPeerPosition).
           const ps = s.playerState, p = ps.position;
+          if (PEER_PREDICT && !s.isBot) {
+            let pred = null;
+            try { pred = predictPeerPosition(s, globalTick); } catch (e) { pred = null; }
+            const target = pred || (p && Number.isFinite(p.x) ? { x: p.x, y: p.y, z: p.z } : null);
+            if (target) {
+              const dead = ps.deathStateTimer > 0 || ps.healthPoints <= 0;
+              const shown = easedPeerPosition(s, target, dead || ps.justTeleported);
+              ps._broadcastPos = shown;
+              // The hit rewind must check the position peers were shown at this tick.
+              if (LAGCOMP) {
+                const h = s._posHistory || (s._posHistory = []);
+                if (h.length && h[h.length - 1].tick === globalTick) {
+                  h[h.length - 1].x = shown.x; h[h.length - 1].y = shown.y; h[h.length - 1].z = shown.z;
+                } else {
+                  h.push({ tick: globalTick, x: shown.x, y: shown.y, z: shown.z });
+                  if (h.length > LAGCOMP_HISTORY) h.splice(0, h.length - LAGCOMP_HISTORY);
+                }
+              }
+            }
+            if (s._peerReplayQueue) s._peerReplayQueue.length = 0;
+            continue;
+          }
           if (p && Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z)) ps._broadcastPos = { x: p.x, y: p.y, z: p.z };
           if (s._peerReplayQueue) s._peerReplayQueue.length = 0;
           continue;

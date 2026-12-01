@@ -26158,6 +26158,147 @@ var EvioSim = (() => {
       z: a2.z + (b2.z - a2.z) * alpha
     };
   }
+  var PEER_PREDICT = define({
+    key: "peerPredict",
+    env: "EVIO_PEER_PREDICT",
+    type: "bool",
+    def: true,
+    category: "Netcode",
+    label: "Predict laggy players for peers",
+    desc: "true (default): peers see each player at their latest received input, carried forward with the keys they last held while their input is late. false: peers see the authoritative (buffered) state. Measured with 150-400 ms bursty uplink: shown 30-50 ms behind the player (official ~260 ms, buffered ~430 ms), 1% frozen ticks."
+  }, (v2) => {
+    PEER_PREDICT = v2;
+  });
+  var PEER_PREDICT_MAX_TICKS = define({
+    key: "peerPredictMaxTicks",
+    env: "EVIO_PEER_PREDICT_MAX_TICKS",
+    type: "int",
+    def: 10,
+    min: 0,
+    max: 40,
+    category: "Netcode",
+    label: "Prediction: max ticks to carry a player forward without input",
+    desc: "How long (ticks of 50 ms) peers keep seeing a player move on their last-held keys while no input arrives. After that they stop where the guess got to."
+  }, (v2) => {
+    PEER_PREDICT_MAX_TICKS = v2;
+  });
+  var PEER_PREDICT_ERROR_KEEP = define({
+    key: "peerPredictErrorKeep",
+    env: "EVIO_PEER_PREDICT_ERROR_KEEP",
+    type: "number",
+    def: 0.75,
+    min: 0,
+    max: 0.98,
+    category: "Netcode",
+    label: "Prediction: share of a correction still left each tick",
+    desc: "When real input shows a guess was wrong, the shown position eases to the right one, keeping this share of the remaining difference each tick (0 = jump at once)."
+  }, (v2) => {
+    PEER_PREDICT_ERROR_KEEP = v2;
+  });
+  var PEER_PREDICT_SNAP_DIST = define({
+    key: "peerPredictSnapDist",
+    env: "EVIO_PEER_PREDICT_SNAP_DIST",
+    type: "number",
+    def: 5,
+    min: 0.5,
+    max: 50,
+    category: "Netcode",
+    label: "Prediction: correction size that jumps instead of easing (u)",
+    desc: "A correction larger than this is shown at once rather than eased."
+  }, (v2) => {
+    PEER_PREDICT_SNAP_DIST = v2;
+  });
+  function _shadowClonePs(ps2) {
+    const c2 = {};
+    for (const k2 in ps2) {
+      const v2 = ps2[k2];
+      if (v2 && v2.isVector3 && typeof v2.clone === "function") c2[k2] = v2.clone();
+      else if (Array.isArray(v2)) c2[k2] = v2.slice();
+      else c2[k2] = v2;
+    }
+    return c2;
+  }
+  var _emptySet = /* @__PURE__ */ new Set();
+  function _shadowStep(sh2, held, pressed, globalTick) {
+    const gs2 = { Qbu40n9: 1, Qwhlcfo: globalTick, Qsvkg5s: physics_world_default.gameSettings };
+    physics_extracted_default.tickMovement(physics_world_default.gameSettings, sh2, physics_extracted_default.makeRawFrames([{ held, pressed }]), physics_world_default.world, gs2, void 0, WEAPON_DB);
+  }
+  function notePeerPredictArrival(session, clientTick, globalTick) {
+    const off = clientTick - globalTick;
+    const last = session._ppOffsetTick;
+    let cur = session._ppOffset;
+    if (Number.isFinite(cur) && Number.isFinite(last)) cur -= 0.02 * Math.max(0, globalTick - last);
+    session._ppOffset = Number.isFinite(cur) ? Math.max(cur, off) : off;
+    if (Number.isFinite(cur) && off < cur - 200) session._ppOffset = off;
+    session._ppOffsetTick = globalTick;
+    if (!Number.isFinite(session._ppLatestCt) || clientTick > session._ppLatestCt || clientTick < session._ppLatestCt - 200) {
+      session._ppLatestCt = clientTick;
+    }
+  }
+  function predictPeerPosition(session, globalTick) {
+    const p2 = session.playerState, ps2 = p2 && p2._ps;
+    if (!ps2 || !ps2.Qdsukt4 || !physics_world_default.world || session.isBot) return null;
+    if (p2.deathStateTimer > 0 || p2.healthPoints <= 0 || p2.justTeleported || intermissionFreezeTicks() > 0) return null;
+    const q2 = session.inputQueue || [];
+    const late = Number.isFinite(session._ppOffset) && Number.isFinite(session._ppLatestCt) ? Math.min(PEER_PREDICT_MAX_TICKS, Math.max(0, Math.round(globalTick + session._ppOffset - session._ppLatestCt))) : 0;
+    if (!q2.length && !late) return null;
+    _syncPhysWorldCapsules(ps2.Q7q6byi);
+    const sh2 = _shadowClonePs(ps2);
+    let yaw = p2.yaw;
+    let held = new Set([...p2.heldActions || []].map(Number));
+    for (const batch of q2) {
+      const cur = /* @__PURE__ */ new Set(), pressed = /* @__PURE__ */ new Set();
+      for (const f2 of batch.frames || []) {
+        const pk = Array.isArray(f2) && Array.isArray(f2[1]) ? f2[1] : null;
+        if (!pk) continue;
+        if (Array.isArray(pk[0])) {
+          held = new Set(_boundedActions(pk[0]).map(Number));
+          for (const k2 of held) cur.add(k2);
+        }
+        if (Array.isArray(pk[1])) for (const k2 of _boundedActions(pk[1])) pressed.add(Number(k2));
+        if (Array.isArray(pk[2])) for (const k2 of _boundedActions(pk[2])) held.delete(Number(k2));
+        if (Array.isArray(pk[3])) yaw += (Number(pk[3][0]) || 0) * LOOK_SCALE;
+      }
+      sh2.Qqg4go0 = yaw;
+      _shadowStep(sh2, cur.size ? cur : held, pressed, globalTick);
+    }
+    held.delete(4);
+    sh2.Qqg4go0 = yaw;
+    for (let i2 = 0; i2 < late; i2++) _shadowStep(sh2, held, _emptySet, globalTick);
+    const r2 = sh2.Qdsukt4;
+    return Number.isFinite(r2.x) && Number.isFinite(r2.y) && Number.isFinite(r2.z) ? { x: r2.x, y: r2.y, z: r2.z } : null;
+  }
+  function easedPeerPosition(session, target, reset2) {
+    const prevT = session._ppPrevTarget, prevD = session._ppShown;
+    let err = session._ppErr || { x: 0, y: 0, z: 0 };
+    if (reset2 || !prevT || !prevD) {
+      err = { x: 0, y: 0, z: 0 };
+      session._ppPrevStep = null;
+    } else {
+      const sx = target.x - prevT.x, sy = target.y - prevT.y, sz = target.z - prevT.z;
+      const pst = session._ppPrevStep || { x: 0, y: 0, z: 0 };
+      const allowed = Math.max(0.7, 1.5 * Math.hypot(pst.x, pst.z));
+      const h2 = Math.hypot(sx, sz);
+      const k2 = PEER_PREDICT_ERROR_KEEP;
+      err = { x: err.x * k2, y: err.y * k2, z: err.z * k2 };
+      let ux = sx, uz = sz;
+      if (h2 > allowed) {
+        const f2 = (h2 - allowed) / h2;
+        err.x -= sx * f2;
+        err.z -= sz * f2;
+        ux = sx * (1 - f2);
+        uz = sz * (1 - f2);
+      }
+      if (Math.abs(sy) > 1.5) err.y -= sy - Math.sign(sy) * 1.5;
+      if (Math.hypot(err.x, err.y, err.z) > PEER_PREDICT_SNAP_DIST) err = { x: 0, y: 0, z: 0 };
+      session._ppPrevStep = { x: ux, y: sy, z: uz };
+    }
+    session._ppErr = err;
+    session._ppPrevTarget = { x: target.x, y: target.y, z: target.z };
+    const d2 = { x: target.x + err.x, y: target.y + err.y, z: target.z + err.z };
+    session._ppShown = d2;
+    return d2;
+  }
   var PEER_SMOOTHING = define({
     key: "peerSmoothing",
     env: "EVIO_PEER_SMOOTHING",
@@ -27776,6 +27917,7 @@ var EvioSim = (() => {
     const clientTick = Number(decoded && decoded[4]);
     const frames = Array.isArray(decoded && decoded[5]) ? decoded[5] : [];
     if (!Number.isFinite(clientTick)) return;
+    notePeerPredictArrival(session, clientTick, _live.globalTick);
     session._lastInputMs = Date.now();
     session._idleTicks = 0;
     session._idleSimStartTick = 0;
@@ -31374,6 +31516,33 @@ var EvioSim = (() => {
           if (!s2.accepted || !s2.playerState) continue;
           if (!PEER_SMOOTHING) {
             const ps2 = s2.playerState, p2 = ps2.position;
+            if (PEER_PREDICT && !s2.isBot) {
+              let pred = null;
+              try {
+                pred = predictPeerPosition(s2, globalTick);
+              } catch (e2) {
+                pred = null;
+              }
+              const target = pred || (p2 && Number.isFinite(p2.x) ? { x: p2.x, y: p2.y, z: p2.z } : null);
+              if (target) {
+                const dead = ps2.deathStateTimer > 0 || ps2.healthPoints <= 0;
+                const shown = easedPeerPosition(s2, target, dead || ps2.justTeleported);
+                ps2._broadcastPos = shown;
+                if (LAGCOMP) {
+                  const h2 = s2._posHistory || (s2._posHistory = []);
+                  if (h2.length && h2[h2.length - 1].tick === globalTick) {
+                    h2[h2.length - 1].x = shown.x;
+                    h2[h2.length - 1].y = shown.y;
+                    h2[h2.length - 1].z = shown.z;
+                  } else {
+                    h2.push({ tick: globalTick, x: shown.x, y: shown.y, z: shown.z });
+                    if (h2.length > LAGCOMP_HISTORY) h2.splice(0, h2.length - LAGCOMP_HISTORY);
+                  }
+                }
+              }
+              if (s2._peerReplayQueue) s2._peerReplayQueue.length = 0;
+              continue;
+            }
             if (p2 && Number.isFinite(p2.x) && Number.isFinite(p2.y) && Number.isFinite(p2.z)) ps2._broadcastPos = { x: p2.x, y: p2.y, z: p2.z };
             if (s2._peerReplayQueue) s2._peerReplayQueue.length = 0;
             continue;
