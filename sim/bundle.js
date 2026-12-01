@@ -26223,24 +26223,60 @@ var EvioSim = (() => {
     const gs2 = { Qbu40n9: 1, Qwhlcfo: globalTick, Qsvkg5s: physics_world_default.gameSettings };
     physics_extracted_default.tickMovement(physics_world_default.gameSettings, sh2, physics_extracted_default.makeRawFrames([{ held, pressed }]), physics_world_default.world, gs2, void 0, WEAPON_DB);
   }
+  var PP_CLOCK_BUCKET = 20;
+  var PP_CLOCK_BUCKETS = 5;
   function notePeerPredictArrival(session, clientTick, globalTick) {
     const off = clientTick - globalTick;
-    const last = session._ppOffsetTick;
-    let cur = session._ppOffset;
-    if (Number.isFinite(cur) && Number.isFinite(last)) cur -= 0.02 * Math.max(0, globalTick - last);
-    session._ppOffset = Number.isFinite(cur) ? Math.max(cur, off) : off;
-    if (Number.isFinite(cur) && off < cur - 200) session._ppOffset = off;
-    session._ppOffsetTick = globalTick;
-    if (!Number.isFinite(session._ppLatestCt) || clientTick > session._ppLatestCt || clientTick < session._ppLatestCt - 200) {
-      session._ppLatestCt = clientTick;
+    if (Number.isFinite(session._ppLatestCt) && clientTick < session._ppLatestCt - 200) {
+      session._ppBuckets = null;
+      session._ppLatestCt = void 0;
     }
+    const b2 = session._ppBuckets || (session._ppBuckets = []);
+    const idx = Math.floor(globalTick / PP_CLOCK_BUCKET);
+    const last = b2[b2.length - 1];
+    if (last && last.idx === idx) {
+      if (off >= last.off) {
+        last.off = off;
+        last.tick = globalTick;
+      }
+    } else {
+      b2.push({ idx, off, tick: globalTick });
+      if (b2.length > PP_CLOCK_BUCKETS) b2.shift();
+    }
+    if (!Number.isFinite(session._ppLatestCt) || clientTick > session._ppLatestCt) session._ppLatestCt = clientTick;
+  }
+  function peerPredictClockOffset(session, G2) {
+    const b2 = session._ppBuckets;
+    if (!b2 || !b2.length) return NaN;
+    if (b2.length < 4) return Math.max(...b2.map((x2) => x2.off));
+    const pts = b2.slice(0, -1);
+    let st2 = 0, so2 = 0;
+    for (const p2 of pts) {
+      st2 += p2.tick;
+      so2 += p2.off;
+    }
+    const mt2 = st2 / pts.length, mo2 = so2 / pts.length;
+    let num = 0, den = 0;
+    for (const p2 of pts) {
+      num += (p2.tick - mt2) * (p2.off - mo2);
+      den += (p2.tick - mt2) * (p2.tick - mt2);
+    }
+    let slope = den > 0 ? num / den : 0;
+    slope = Math.max(-0.25, Math.min(0.25, slope));
+    let best = -Infinity;
+    for (const p2 of b2) {
+      const v2 = p2.off + slope * (G2 - p2.tick);
+      if (v2 > best) best = v2;
+    }
+    return best;
   }
   function predictPeerPosition(session, globalTick) {
     const p2 = session.playerState, ps2 = p2 && p2._ps;
     if (!ps2 || !ps2.Qdsukt4 || !physics_world_default.world || session.isBot) return null;
     if (p2.deathStateTimer > 0 || p2.healthPoints <= 0 || p2.justTeleported || intermissionFreezeTicks() > 0) return null;
     const q2 = session.inputQueue || [];
-    const late = Number.isFinite(session._ppOffset) && Number.isFinite(session._ppLatestCt) ? Math.min(PEER_PREDICT_MAX_TICKS, Math.max(0, Math.round(globalTick + session._ppOffset - session._ppLatestCt))) : 0;
+    const clockOff = peerPredictClockOffset(session, globalTick);
+    const late = Number.isFinite(clockOff) && Number.isFinite(session._ppLatestCt) ? Math.min(PEER_PREDICT_MAX_TICKS, Math.max(0, Math.round(globalTick + clockOff - session._ppLatestCt))) : 0;
     if (!q2.length && !late) return null;
     _syncPhysWorldCapsules(ps2.Q7q6byi);
     const sh2 = _shadowClonePs(ps2);

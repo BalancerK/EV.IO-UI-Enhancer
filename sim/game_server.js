@@ -4389,22 +4389,48 @@ function _shadowStep(sh, held, pressed, globalTick) {
   phys.tickMovement(bpw.gameSettings, sh, phys.makeRawFrames([{ held, pressed }]), bpw.world, gs, undefined, WEAPON_DB);
 }
 // The player's clock, as seen from the server: clientTick - serverTick on arrival. A packet that was
-// held up arrives with a SMALLER offset than one that came straight through, so the freshest offset
-// (the running maximum) is the player's real clock; it is let down slowly (one tick per ~2.5 s) to
-// follow a client clock that runs a little slow. "Late" is then how many ticks that clock has moved
-// past the newest input received — not ticks since the last packet arrived, which a burst would
-// reset while delivering exactly the ticks a guess had already covered (the shown player then stalls).
+// held up arrives with a SMALLER offset than one that came straight through, so the freshest packet
+// in each second (the per-second maximum) marks the player's real clock. "Late" is then how many
+// ticks that clock has moved past the newest input received — not ticks since the last packet
+// arrived, which a burst would reset while delivering exactly the ticks a guess had already covered
+// (the shown player then stalls).
+//
+// The clock's RATE matters as much as its offset: with syncMode "adaptive" the server itself changes
+// the client's tick period (50 + sync*2 ms), so the offset drifts. An all-time maximum let down slowly
+// stayed too high, the server believed input was later than it was, and peers saw the player ~150 ms
+// AHEAD with 8% frozen ticks (measured on the VPS, reproduced locally with EVIO_SYNC_MODE=adaptive);
+// a plain 2 s window maximum still ran up to 8 ticks high for a client 20% slow. So a line is fitted
+// through the per-second maxima of the last few seconds and the clock read off it at the current tick.
+const PP_CLOCK_BUCKET = 20, PP_CLOCK_BUCKETS = 5;   // 1 s buckets, 5 s of history
 function notePeerPredictArrival(session, clientTick, globalTick) {
   const off = clientTick - globalTick;
-  const last = session._ppOffsetTick;
-  let cur = session._ppOffset;
-  if (Number.isFinite(cur) && Number.isFinite(last)) cur -= 0.02 * Math.max(0, globalTick - last);
-  session._ppOffset = Number.isFinite(cur) ? Math.max(cur, off) : off;
-  if (Number.isFinite(cur) && off < cur - 200) session._ppOffset = off;   // client clock reset (rejoin)
-  session._ppOffsetTick = globalTick;
-  if (!Number.isFinite(session._ppLatestCt) || clientTick > session._ppLatestCt || clientTick < session._ppLatestCt - 200) {
-    session._ppLatestCt = clientTick;
+  if (Number.isFinite(session._ppLatestCt) && clientTick < session._ppLatestCt - 200) {
+    session._ppBuckets = null; session._ppLatestCt = undefined;   // client clock reset (rejoin)
   }
+  const b = session._ppBuckets || (session._ppBuckets = []);
+  const idx = Math.floor(globalTick / PP_CLOCK_BUCKET);
+  const last = b[b.length - 1];
+  if (last && last.idx === idx) { if (off >= last.off) { last.off = off; last.tick = globalTick; } }
+  else { b.push({ idx, off, tick: globalTick }); if (b.length > PP_CLOCK_BUCKETS) b.shift(); }
+  if (!Number.isFinite(session._ppLatestCt) || clientTick > session._ppLatestCt) session._ppLatestCt = clientTick;
+}
+// The player's clock offset (clientTick - serverTick) at server tick G, or NaN if unknown.
+function peerPredictClockOffset(session, G) {
+  const b = session._ppBuckets;
+  if (!b || !b.length) return NaN;
+  // The current bucket may not have seen a burst's fresh end yet, so the fit uses completed ones.
+  // A slope from fewer than 3 completed seconds is noise (one late packet tilts it): assume no drift.
+  if (b.length < 4) return Math.max(...b.map((x) => x.off));
+  const pts = b.slice(0, -1);
+  let st = 0, so = 0; for (const p of pts) { st += p.tick; so += p.off; }
+  const mt = st / pts.length, mo = so / pts.length;
+  let num = 0, den = 0; for (const p of pts) { num += (p.tick - mt) * (p.off - mo); den += (p.tick - mt) * (p.tick - mt); }
+  let slope = den > 0 ? num / den : 0;
+  slope = Math.max(-0.25, Math.min(0.25, slope));   // a client clock is never more than 25% off
+  // The fit runs through the per-second maxima; anchor it to the freshest of them so a burst-heavy
+  // second that missed its fresh packet cannot pull the line down.
+  let best = -Infinity; for (const p of b) { const v = p.off + slope * (G - p.tick); if (v > best) best = v; }
+  return best;
 }
 // Where peers should see SESSION this tick (before easing), or null to show the authoritative state.
 function predictPeerPosition(session, globalTick) {
@@ -4413,8 +4439,9 @@ function predictPeerPosition(session, globalTick) {
   if (p.deathStateTimer > 0 || p.healthPoints <= 0 || p.justTeleported || intermissionFreezeTicks() > 0) return null;
   const q = session.inputQueue || [];
   // How far the player's own clock has run past the newest input we hold (see notePeerPredictArrival).
-  const late = (Number.isFinite(session._ppOffset) && Number.isFinite(session._ppLatestCt))
-    ? Math.min(PEER_PREDICT_MAX_TICKS, Math.max(0, Math.round(globalTick + session._ppOffset - session._ppLatestCt))) : 0;
+  const clockOff = peerPredictClockOffset(session, globalTick);
+  const late = (Number.isFinite(clockOff) && Number.isFinite(session._ppLatestCt))
+    ? Math.min(PEER_PREDICT_MAX_TICKS, Math.max(0, Math.round(globalTick + clockOff - session._ppLatestCt))) : 0;
   if (!q.length && !late) return null;
   _syncPhysWorldCapsules(ps.Q7q6byi);
   const sh = _shadowClonePs(ps);
