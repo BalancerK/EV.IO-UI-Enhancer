@@ -461,7 +461,13 @@ function buildLoadoutDelta(options = {}) {
     129, -1,
     130, -1,
   );
-  if (weaponId !== SWORD_WEAPON_ID) {
+  if (Array.isArray(options.modeWeapons) && options.modeWeapons.length) {
+    // A mode with a fixed weapon set (e.g. sniper_shotgun) carries no loadout gun: do NOT grant it
+    // here, and delete it in case an earlier delta did — a slot the client holds shows in the weapon
+    // bar even though it can never be equipped. The mode weapons themselves come from the per-tick
+    // weaponSlots stream with their real magazines.
+    if (weaponId !== SWORD_WEAPON_ID && !options.modeWeapons.includes(weaponId)) body.push(135, -1, weaponId);
+  } else if (weaponId !== SWORD_WEAPON_ID) {
     body.push(135, weaponId, 132, 999, 133, 30, 134, 0);   // primary (gun) slot
   }
   body.push(135, SWORD_WEAPON_ID, 132, 999999, 133, 999999, 134, 0); // sword slot — always carried

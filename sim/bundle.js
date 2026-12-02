@@ -19868,7 +19868,9 @@ var EvioSim = (() => {
       130,
       -1
     );
-    if (weaponId !== SWORD_WEAPON_ID) {
+    if (Array.isArray(options.modeWeapons) && options.modeWeapons.length) {
+      if (weaponId !== SWORD_WEAPON_ID && !options.modeWeapons.includes(weaponId)) body.push(135, -1, weaponId);
+    } else if (weaponId !== SWORD_WEAPON_ID) {
       body.push(135, weaponId, 132, 999, 133, 30, 134, 0);
     }
     body.push(135, SWORD_WEAPON_ID, 132, 999999, 133, 999999, 134, 0);
@@ -22410,6 +22412,10 @@ var EvioSim = (() => {
   function buildStatePacket2(options = {}) {
     const def = modeLoadoutDef();
     return buildStatePacket(def ? { ...options, modeWeapons: def.list, equippedWeaponId: def.equipped } : options);
+  }
+  function buildLoadoutDelta2(options = {}) {
+    const def = modeLoadoutDef();
+    return buildLoadoutDelta(def ? { ...options, modeWeapons: def.list } : options);
   }
   var MAX_ABILITY_SEED_LEN = Math.max(Math.max(...Object.keys(ABILITY_TABLES).map(Number)) + 1, DEFAULT_ABILITY_BUILD.length);
   function _sanitizeAbilitySeed(arr) {
@@ -29832,7 +29838,7 @@ var EvioSim = (() => {
   }
   function flushLoadoutDelta(session, playerState, body) {
     if (!session.loadoutDeltaSendCount || session.loadoutDeltaSendCount <= 0) return;
-    const delta = buildLoadoutDelta({
+    const delta = buildLoadoutDelta2({
       playerId: session.playerId,
       weaponId: session.weaponId,
       equippedWeaponId: playerState.equippedWeaponId,

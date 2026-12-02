@@ -19,7 +19,7 @@ const path = {
 };
 import { encode, decode } from "./msgpack/index.mjs";
 import { encodeWire } from "./wire_encode.js";
-import { buildStatePacket as _sbBuildStatePacket, buildFirstSpawnBody as _sbBuildFirstSpawnBody, buildLoadoutDelta } from "./state_builder.js";
+import { buildStatePacket as _sbBuildStatePacket, buildFirstSpawnBody as _sbBuildFirstSpawnBody, buildLoadoutDelta as _sbBuildLoadoutDelta } from "./state_builder.js";
 // Every join / re-bootstrap / peer-introduction body goes through these, so a mode with a fixed
 // weapon set (see MODE_LOADOUTS) describes it from the very first packet.
 function buildFirstSpawnBody(options = {}) {
@@ -29,6 +29,12 @@ function buildFirstSpawnBody(options = {}) {
 function buildStatePacket(options = {}) {
   const def = modeLoadoutDef();
   return _sbBuildStatePacket(def ? { ...options, modeWeapons: def.list, equippedWeaponId: def.equipped } : options);
+}
+// A loadout change (the client re-sends its primary on join and on every change) must not grant the
+// loadout gun in such a mode either — see buildLoadoutDelta's modeWeapons branch.
+function buildLoadoutDelta(options = {}) {
+  const def = modeLoadoutDef();
+  return _sbBuildLoadoutDelta(def ? { ...options, modeWeapons: def.list } : options);
 }
 import { computeWeaponStats, ABILITY_COST, ABILITY_TIMER, ABILITY_TABLES, DEFAULT_ABILITY_BUILD } from "./ability_stats.js";
 import cachedWeaponsData from "./weapons.json";
