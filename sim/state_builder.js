@@ -132,9 +132,12 @@ function buildFirstSpawnBody(options = {}) {
   const weaponStateArray = Array.isArray(options.abilitySeed) && options.abilitySeed.length
     ? options.abilitySeed
     : null;
+  // The mode's movementSpeedMod scales walk (121) and sprint cap (118). The client takes its speed
+  // from these fields, not from its own mode table, so they are the only way it learns it.
+  const speedMod = Number.isFinite(options.movementSpeedMod) ? options.movementSpeedMod : 1;
   const stats = weaponStateArray
-    ? { ...computeWeaponStats(weaponStateArray), ...(options.stats ?? {}) }
-    : { ...computeWeaponStats(DEFAULT_ABILITY_BUILD), ...(options.stats ?? {}) };
+    ? { ...computeWeaponStats(weaponStateArray, speedMod), ...(options.stats ?? {}) }
+    : { ...computeWeaponStats(DEFAULT_ABILITY_BUILD, speedMod), ...(options.stats ?? {}) };
   const mapUrl = String(options.mapUrl ?? "https://ev.io/sites/default/files/maps/HUT8Bishop.evmap");
   const mapName = String(options.mapName ?? "Bishop");
   const mapImageUrl = String(options.mapImageUrl ?? "https://ev.io/sites/default/files/map_thumbs/BishopThumb.png");
@@ -440,7 +443,7 @@ function buildLoadoutDelta(options = {}) {
   const weaponId = Number.isFinite(options.weaponId) ? options.weaponId : 4;
   const equippedWeaponId = Number.isFinite(options.equippedWeaponId) ? options.equippedWeaponId : weaponId;
   const weaponStateArray = ownAbilityBuild(options);
-  const stats = computeWeaponStats(weaponStateArray);
+  const stats = computeWeaponStats(weaponStateArray, Number.isFinite(options.movementSpeedMod) ? options.movementSpeedMod : 1);
 
   // 91 must carry the player's ACTUAL state, not a hardcoded 1. This delta is spliced into a normal
   // tick body, so a wrong value here is indistinguishable from the real thing — and because the client

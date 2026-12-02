@@ -19482,7 +19482,8 @@ var EvioSim = (() => {
     const emitPositionYOffset = Number.isFinite(options.emitPositionYOffset) ? options.emitPositionYOffset : 0;
     const emittedSpawnY = (spawn.y ?? 2) + emitPositionYOffset;
     const weaponStateArray = Array.isArray(options.abilitySeed) && options.abilitySeed.length ? options.abilitySeed : null;
-    const stats = weaponStateArray ? { ...computeWeaponStats(weaponStateArray), ...options.stats ?? {} } : { ...computeWeaponStats(DEFAULT_ABILITY_BUILD), ...options.stats ?? {} };
+    const speedMod = Number.isFinite(options.movementSpeedMod) ? options.movementSpeedMod : 1;
+    const stats = weaponStateArray ? { ...computeWeaponStats(weaponStateArray, speedMod), ...options.stats ?? {} } : { ...computeWeaponStats(DEFAULT_ABILITY_BUILD, speedMod), ...options.stats ?? {} };
     const mapUrl = String(options.mapUrl ?? "https://ev.io/sites/default/files/maps/HUT8Bishop.evmap");
     const mapName = String(options.mapName ?? "Bishop");
     const mapImageUrl = String(options.mapImageUrl ?? "https://ev.io/sites/default/files/map_thumbs/BishopThumb.png");
@@ -19841,7 +19842,7 @@ var EvioSim = (() => {
     const weaponId = Number.isFinite(options.weaponId) ? options.weaponId : 4;
     const equippedWeaponId = Number.isFinite(options.equippedWeaponId) ? options.equippedWeaponId : weaponId;
     const weaponStateArray = ownAbilityBuild(options);
-    const stats = computeWeaponStats(weaponStateArray);
+    const stats = computeWeaponStats(weaponStateArray, Number.isFinite(options.movementSpeedMod) ? options.movementSpeedMod : 1);
     const body = [
       244,
       playerId,
@@ -22407,15 +22408,18 @@ var EvioSim = (() => {
   };
   function buildFirstSpawnBody2(options = {}) {
     const def = modeLoadoutDef();
-    return buildFirstSpawnBody(def ? { ...options, modeWeapons: def.list, equippedWeaponId: def.equipped } : options);
+    const o2 = { ...options, movementSpeedMod: modeMovementSpeedMod() };
+    return buildFirstSpawnBody(def ? { ...o2, modeWeapons: def.list, equippedWeaponId: def.equipped } : o2);
   }
   function buildStatePacket2(options = {}) {
     const def = modeLoadoutDef();
-    return buildStatePacket(def ? { ...options, modeWeapons: def.list, equippedWeaponId: def.equipped } : options);
+    const o2 = { ...options, movementSpeedMod: modeMovementSpeedMod() };
+    return buildStatePacket(def ? { ...o2, modeWeapons: def.list, equippedWeaponId: def.equipped } : o2);
   }
   function buildLoadoutDelta2(options = {}) {
     const def = modeLoadoutDef();
-    return buildLoadoutDelta(def ? { ...options, modeWeapons: def.list } : options);
+    const o2 = { ...options, movementSpeedMod: modeMovementSpeedMod() };
+    return buildLoadoutDelta(def ? { ...o2, modeWeapons: def.list } : o2);
   }
   var MAX_ABILITY_SEED_LEN = Math.max(Math.max(...Object.keys(ABILITY_TABLES).map(Number)) + 1, DEFAULT_ABILITY_BUILD.length);
   function _sanitizeAbilitySeed(arr) {
@@ -24598,8 +24602,30 @@ var EvioSim = (() => {
   }
   var MODES_WITHOUT_MAP_TELEPORTERS = /* @__PURE__ */ new Set(["survival", "survival_earn"]);
   var MODE_LOADOUTS = {
-    sniper_shotgun: { weapons: [6, 7], disableAllWeaponSpawns: true }
+    sniper_shotgun: { weapons: [6, 7], disableAllWeaponSpawns: true },
+    swords: { weapons: [], disableAllWeaponSpawns: true, movementSpeedMod: 1.5 }
   };
+  function modeMovementSpeedMod() {
+    const m2 = MODE_LOADOUTS[GAME_MODE];
+    return m2 && Number.isFinite(m2.movementSpeedMod) ? m2.movementSpeedMod : 1;
+  }
+  function applyWeaponStats(target, seed) {
+    const m2 = modeMovementSpeedMod();
+    Object.assign(target, computeWeaponStats(seed, m2));
+    Object.defineProperty(target, "__speedMod", { value: m2, writable: true, configurable: true, enumerable: false });
+  }
+  function enforceModeSpeed(p2) {
+    const ps2 = p2 && p2._ps, st2 = ps2 && ps2.Qz8l93a;
+    if (!st2) return false;
+    const want = modeMovementSpeedMod();
+    const have = Number.isFinite(st2.__speedMod) ? st2.__speedMod : 1;
+    if (have === want) return false;
+    const r2 = want / have;
+    if (Number.isFinite(st2.Q6o3kdb)) st2.Q6o3kdb *= r2;
+    if (Number.isFinite(st2.Q8i9f3s)) st2.Q8i9f3s *= r2;
+    Object.defineProperty(st2, "__speedMod", { value: want, writable: true, configurable: true, enumerable: false });
+    return true;
+  }
   function modeLoadoutDef() {
     const m2 = MODE_LOADOUTS[GAME_MODE];
     if (!m2) return null;
@@ -27587,6 +27613,7 @@ var EvioSim = (() => {
       const p2 = s2.accepted && s2.playerState;
       if (!p2) continue;
       enforceModeLoadout(p2);
+      enforceModeSpeed(p2);
       if (p2.deathStateTimer <= 0 && p2.healthPoints > 0 && p2.position && p2.position.y < FALL_DEATH_Y2) {
         applyDamage(p2, 999, null);
         if (LASTHITINFO_EVENTS) p2._lastHitWire = p2._pendingHit = { attackerSid: "", dmg: 0, wpnType: null, headshot: false, src: null, vec: null, myPos: null, point: null };
@@ -29826,7 +29853,7 @@ var EvioSim = (() => {
       session.abilitySeed = _sanitizeAbilitySeed(arr);
       if (JSON.stringify(session.abilitySeed) !== _prevBuild) session.buildChangeTick = _live.globalTick || 0;
       if (playerState._ps && playerState._ps.Qz8l93a) {
-        Object.assign(playerState._ps.Qz8l93a, computeWeaponStats(session.abilitySeed));
+        applyWeaponStats(playerState._ps.Qz8l93a, session.abilitySeed);
         refreshMagazineCapacity(playerState);
         playerState._ps.weaponStateArray = session.abilitySeed;
       }
@@ -29891,7 +29918,7 @@ var EvioSim = (() => {
         session.loadoutDeltaSendCount = Math.max(session.loadoutDeltaSendCount || 0, 6);
       }
       if (playerState._ps && playerState._ps.Qz8l93a) {
-        Object.assign(playerState._ps.Qz8l93a, computeWeaponStats(session.abilitySeed));
+        applyWeaponStats(playerState._ps.Qz8l93a, session.abilitySeed);
         refreshMagazineCapacity(playerState);
         playerState._ps.weaponStateArray = session.abilitySeed;
       }
@@ -30567,11 +30594,11 @@ ${match.mapThumbUrl || ""}`;
     key: "gameMode",
     env: "EVIO_GAME_MODE",
     type: "enum",
-    choices: ["deathmatch", "survival", "sniper_shotgun"],
+    choices: ["deathmatch", "survival", "sniper_shotgun", "swords"],
     def: "deathmatch",
     category: "Survival",
     label: "Game mode",
-    desc: `"deathmatch" (default, respawn-on-timer, PvP) or "survival" (co-op vs. escalating bot waves, no respawn, no PvP \u2014 see the other Survival settings for the wave curve). Switching modes mid-session takes effect on the NEXT round (startNewRound resets the wave clock and every player's out-state).`
+    desc: `"deathmatch" (default, respawn-on-timer, PvP) or "survival" (co-op vs. escalating bot waves, no respawn, no PvP \u2014 see the other Survival settings for the wave curve). Switching modes mid-session takes effect on the NEXT round (startNewRound resets the wave clock and every player's out-state). "sniper_shotgun": Sniper + Shotgun + sword; "swords": the sword only at 1.5x movement speed.`
   }, (v2) => {
     GAME_MODE = v2;
     if (v2 === "survival") set("botDamageMult", 0.2, "survival-mode-default");
@@ -32163,7 +32190,7 @@ ${match.mapThumbUrl || ""}`;
         opts.swordOnly ? SWORD_BOT_ABILITY_SEED : opts.meleeBot ? SURVIVAL_MELEE_BOT_ABILITY_SEED : BOT_ABILITY_SEED
       );
       if (playerState._ps && playerState._ps.Qz8l93a) {
-        Object.assign(playerState._ps.Qz8l93a, computeWeaponStats(abilitySeed));
+        applyWeaponStats(playerState._ps.Qz8l93a, abilitySeed);
         refreshMagazineCapacity(playerState);
         playerState._ps.weaponStateArray = abilitySeed;
       }
@@ -32276,7 +32303,7 @@ ${match.mapThumbUrl || ""}`;
       if (bot._abilitySeedKey === key) return;
       bot._abilitySeedKey = key;
       const clean = _sanitizeAbilitySeed(seed);
-      Object.assign(ps2.Qz8l93a, computeWeaponStats(clean));
+      applyWeaponStats(ps2.Qz8l93a, clean);
       refreshMagazineCapacity(p2);
       ps2.weaponStateArray = clean;
       bot._survBaseSpeed = null;
@@ -32647,14 +32674,14 @@ ${match.mapThumbUrl || ""}`;
               if (join && Array.isArray(join.abilitySeed) && join.abilitySeed.length) {
                 session.abilitySeed = _sanitizeAbilitySeed(join.abilitySeed);
                 if (playerState._ps && playerState._ps.Qz8l93a) {
-                  Object.assign(playerState._ps.Qz8l93a, computeWeaponStats(session.abilitySeed));
+                  applyWeaponStats(playerState._ps.Qz8l93a, session.abilitySeed);
                   refreshMagazineCapacity(playerState);
                   playerState._ps.weaponStateArray = session.abilitySeed;
                   console.log(`[evio-local] applied loadout stats: array=[${session.abilitySeed.join(",")}]`);
                   console.log(`[evio-local]   sprintLvl=${session.abilitySeed[2] || 0} -> staminaDrain Qbypopp=${playerState._ps.Qz8l93a.Qbypopp} (base .006); jumpPwr=${playerState._ps.Qz8l93a.Qfh4lso} maxJumps=${playerState._ps.Qz8l93a.Q7v2lyo} switchDelay=${playerState._ps.Qz8l93a.Qhswtsz} teleLvl=${session.abilitySeed[0] || 0}`);
                 }
               } else if (playerState._ps && playerState._ps.Qz8l93a) {
-                Object.assign(playerState._ps.Qz8l93a, computeWeaponStats(DEFAULT_ABILITY_BUILD));
+                applyWeaponStats(playerState._ps.Qz8l93a, DEFAULT_ABILITY_BUILD);
                 refreshMagazineCapacity(playerState);
                 playerState._ps.weaponStateArray = DEFAULT_ABILITY_BUILD.slice();
               }

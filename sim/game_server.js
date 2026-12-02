@@ -24,17 +24,20 @@ import { buildStatePacket as _sbBuildStatePacket, buildFirstSpawnBody as _sbBuil
 // weapon set (see MODE_LOADOUTS) describes it from the very first packet.
 function buildFirstSpawnBody(options = {}) {
   const def = modeLoadoutDef();
-  return _sbBuildFirstSpawnBody(def ? { ...options, modeWeapons: def.list, equippedWeaponId: def.equipped } : options);
+  const o = { ...options, movementSpeedMod: modeMovementSpeedMod() };
+  return _sbBuildFirstSpawnBody(def ? { ...o, modeWeapons: def.list, equippedWeaponId: def.equipped } : o);
 }
 function buildStatePacket(options = {}) {
   const def = modeLoadoutDef();
-  return _sbBuildStatePacket(def ? { ...options, modeWeapons: def.list, equippedWeaponId: def.equipped } : options);
+  const o = { ...options, movementSpeedMod: modeMovementSpeedMod() };
+  return _sbBuildStatePacket(def ? { ...o, modeWeapons: def.list, equippedWeaponId: def.equipped } : o);
 }
 // A loadout change (the client re-sends its primary on join and on every change) must not grant the
 // loadout gun in such a mode either — see buildLoadoutDelta's modeWeapons branch.
 function buildLoadoutDelta(options = {}) {
   const def = modeLoadoutDef();
-  return _sbBuildLoadoutDelta(def ? { ...options, modeWeapons: def.list } : options);
+  const o = { ...options, movementSpeedMod: modeMovementSpeedMod() };
+  return _sbBuildLoadoutDelta(def ? { ...o, modeWeapons: def.list } : o);
 }
 import { computeWeaponStats, ABILITY_COST, ABILITY_TIMER, ABILITY_TABLES, DEFAULT_ABILITY_BUILD } from "./ability_stats.js";
 import cachedWeaponsData from "./weapons.json";
@@ -2584,9 +2587,40 @@ const MODES_WITHOUT_MAP_TELEPORTERS = new Set(["survival", "survival_earn"]);
 // carried. The client equips the first non-sword weapon in ascending id (getDefaultEquippedWpnId).
 // disableAllWeaponSpawns leaves the map with no weapon pickups.
 //   sniper_shotgun: "Kill 'em all. With snipers and shotguns." — Sniper Rifle 6 + Shotgun 7.
+//   swords: "Kill 'em all. With swords." — the sword alone, and movementSpeedMod 1.5: the client's
+//           PlayerAttributes.create multiplies maxMoveSpeed and maxSprintSpeed by it, so the server's
+//           stats must too or every step desyncs (see modeMovementSpeedMod).
 const MODE_LOADOUTS = {
   sniper_shotgun: { weapons: [6, 7], disableAllWeaponSpawns: true },
+  swords: { weapons: [], disableAllWeaponSpawns: true, movementSpeedMod: 1.5 },
 };
+// The mode's movementSpeedMod (1 = none). Feeds computeWeaponStats, which scales the walk speed
+// (Q6o3kdb) and sprint cap (Q8i9f3s) exactly like the client's PlayerAttributes.create.
+function modeMovementSpeedMod() {
+  const m = MODE_LOADOUTS[GAME_MODE];
+  return m && Number.isFinite(m.movementSpeedMod) ? m.movementSpeedMod : 1;
+}
+// Keep a player's speed stats on the current mode's modifier: rescales a player whose stats were
+// computed under another mode (a mode switch on a running server). Idempotent; cheap every tick.
+// The modifier a stats object was built with rides on it as a NON-enumerable marker, so it never
+// leaks into anything that walks the stats, and a stats object built elsewhere reads as 1.
+function applyWeaponStats(target, seed) {
+  const m = modeMovementSpeedMod();
+  Object.assign(target, computeWeaponStats(seed, m));
+  Object.defineProperty(target, '__speedMod', { value: m, writable: true, configurable: true, enumerable: false });
+}
+function enforceModeSpeed(p) {
+  const ps = p && p._ps, st = ps && ps.Qz8l93a;
+  if (!st) return false;
+  const want = modeMovementSpeedMod();
+  const have = Number.isFinite(st.__speedMod) ? st.__speedMod : 1;
+  if (have === want) return false;
+  const r = want / have;
+  if (Number.isFinite(st.Q6o3kdb)) st.Q6o3kdb *= r;
+  if (Number.isFinite(st.Q8i9f3s)) st.Q8i9f3s *= r;
+  Object.defineProperty(st, '__speedMod', { value: want, writable: true, configurable: true, enumerable: false });
+  return true;
+}
 function modeLoadoutDef() {
   const m = MODE_LOADOUTS[GAME_MODE];
   if (!m) return null;
@@ -6321,6 +6355,7 @@ function processDeathRespawn(sessions) {
     const p = s.accepted && s.playerState;
     if (!p) continue;
     enforceModeLoadout(p);   // no-op unless the mode has a fixed weapon set (MODE_LOADOUTS)
+    enforceModeSpeed(p);     // no-op unless the mode changed the movement speed since the stats were built
     // Fall death: kill an ALIVE player who has dropped below the kill plane. applyDamage routes it
     // through the same authoritative health/death path as combat (sets healthPoints=0 + deathStateTimer).
     if (p.deathStateTimer <= 0 && p.healthPoints > 0 && p.position && p.position.y < FALL_DEATH_Y) {
@@ -9293,7 +9328,7 @@ function handleLoadoutRpc(session, playerState, text) {
     session.abilitySeed = _sanitizeAbilitySeed(arr);
     if (JSON.stringify(session.abilitySeed) !== _prevBuild) session.buildChangeTick = _live.globalTick || 0;
     if (playerState._ps && playerState._ps.Qz8l93a) {
-      Object.assign(playerState._ps.Qz8l93a, computeWeaponStats(session.abilitySeed));
+      applyWeaponStats(playerState._ps.Qz8l93a, session.abilitySeed);
       refreshMagazineCapacity(playerState);   // capacity depends on the stats just applied
       playerState._ps.weaponStateArray = session.abilitySeed;
     }
@@ -9365,7 +9400,7 @@ function applyLiveLoadout(session, playerState, jsonStr, sessions) {
       session.loadoutDeltaSendCount = Math.max(session.loadoutDeltaSendCount || 0, 6);
     }
     if (playerState._ps && playerState._ps.Qz8l93a) {
-      Object.assign(playerState._ps.Qz8l93a, computeWeaponStats(session.abilitySeed));
+      applyWeaponStats(playerState._ps.Qz8l93a, session.abilitySeed);
       refreshMagazineCapacity(playerState);   // capacity depends on the stats just applied
       playerState._ps.weaponStateArray = session.abilitySeed;
     }
@@ -10265,12 +10300,13 @@ let SWORD_BOT_LEVEL = S.define({
 // applyDamage's gameMode branch. Everything below is additive: when gameMode is "deathmatch"
 // (the default), none of this runs and behavior is unchanged from before this section existed.
 let GAME_MODE = S.define({
-  key: "gameMode", env: "EVIO_GAME_MODE", type: "enum", choices: ["deathmatch", "survival", "sniper_shotgun"], def: "deathmatch",
+  key: "gameMode", env: "EVIO_GAME_MODE", type: "enum", choices: ["deathmatch", "survival", "sniper_shotgun", "swords"], def: "deathmatch",
   category: "Survival", label: "Game mode",
   desc: "\"deathmatch\" (default, respawn-on-timer, PvP) or \"survival\" (co-op vs. escalating "
       + "bot waves, no respawn, no PvP — see the other Survival settings for the wave curve). "
       + "Switching modes mid-session takes effect on the NEXT round (startNewRound resets the "
-      + "wave clock and every player's out-state).",
+      + "wave clock and every player's out-state). \"sniper_shotgun\": Sniper + Shotgun + sword; \"swords\": "
+      + "the sword only at 1.5x movement speed.",
 }, (v) => {
   GAME_MODE = v;
   // Entering survival resets bot damage to a gentler default than deathmatch's 1.0 — a lobby full
@@ -12305,7 +12341,7 @@ function startServer() {
         : opts.meleeBot ? SURVIVAL_MELEE_BOT_ABILITY_SEED
         : BOT_ABILITY_SEED);
     if (playerState._ps && playerState._ps.Qz8l93a) {
-      Object.assign(playerState._ps.Qz8l93a, computeWeaponStats(abilitySeed));
+      applyWeaponStats(playerState._ps.Qz8l93a, abilitySeed);
       refreshMagazineCapacity(playerState);
       playerState._ps.weaponStateArray = abilitySeed;
     }
@@ -12431,7 +12467,7 @@ function startServer() {
     if (bot._abilitySeedKey === key) return;
     bot._abilitySeedKey = key;
     const clean = _sanitizeAbilitySeed(seed);
-    Object.assign(ps.Qz8l93a, computeWeaponStats(clean));
+    applyWeaponStats(ps.Qz8l93a, clean);
     refreshMagazineCapacity(p);
     ps.weaponStateArray = clean;
     bot._survBaseSpeed = null;   // stats were just rebuilt from scratch — re-base the speed scale
@@ -12935,7 +12971,7 @@ function startServer() {
               // teleport-recharge match what we send the client (ps.Qz8l93a = weaponStats).
               // Object.assign keeps any physics-only stat keys not produced by the port.
               if (playerState._ps && playerState._ps.Qz8l93a) {
-                Object.assign(playerState._ps.Qz8l93a, computeWeaponStats(session.abilitySeed));
+                applyWeaponStats(playerState._ps.Qz8l93a, session.abilitySeed);
       refreshMagazineCapacity(playerState);   // capacity depends on the stats just applied
                 // The teleport cost/charge logic (Qai8iwi/Q94ze8t) reads the loadout array
                 // off the physics state to know the teleport level (charges).
@@ -12949,7 +12985,7 @@ function startServer() {
               // 0.6, one jump) while the bootstrap said 0.77 / one jump and official says 0.77 / two:
               // guests could not double jump, and every jump was corrected back down. session.abilitySeed
               // stays unset, so opcode 93 still reports the empty build the client sent, as official does.
-              Object.assign(playerState._ps.Qz8l93a, computeWeaponStats(DEFAULT_ABILITY_BUILD));
+              applyWeaponStats(playerState._ps.Qz8l93a, DEFAULT_ABILITY_BUILD);
               refreshMagazineCapacity(playerState);
               playerState._ps.weaponStateArray = DEFAULT_ABILITY_BUILD.slice();
             }
