@@ -26548,8 +26548,9 @@ var EvioSim = (() => {
   function withLagComp(shooter, sessions, fn2) {
     const ps2 = shooter._ps;
     const rewound = [];
-    const currTick = (Number.isFinite(shooter._viewServerTick) ? shooter._viewServerTick : -1) - LAGCOMP_INTERP;
-    const prevTick = (Number.isFinite(shooter._viewPrevServerTick) ? shooter._viewPrevServerTick : currTick) - LAGCOMP_INTERP;
+    const fv = shooter._playViewTicks || null;
+    const currTick = (fv ? fv.curr : Number.isFinite(shooter._viewServerTick) ? shooter._viewServerTick : -1) - LAGCOMP_INTERP;
+    const prevTick = (fv ? fv.prev : Number.isFinite(shooter._viewPrevServerTick) ? shooter._viewPrevServerTick : currTick + LAGCOMP_INTERP) - LAGCOMP_INTERP;
     const alpha = SUBFRAME_SHOT && Number.isFinite(shooter._fireAlpha) ? shooter._fireAlpha : LAGCOMP_ALPHA;
     if (LAGCOMP && currTick >= 0) {
       for (const s2 of sessions.values()) {
@@ -28043,6 +28044,8 @@ var EvioSim = (() => {
         const merged = q2[q2.length - 1].frames.concat(frames);
         q2[q2.length - 1] = {
           clientTick,
+          vst: Number(decoded && decoded[2]),
+          pvst: Number(decoded && decoded[0]),
           frames: merged.length > MAX_SUBFRAMES_PER_TICK ? merged.slice(merged.length - MAX_SUBFRAMES_PER_TICK) : merged
         };
       }
@@ -28050,6 +28053,10 @@ var EvioSim = (() => {
     }
     q2.push({
       clientTick,
+      // The two server ticks the client was drawing between when it built this input — what a shot in
+      // it must be lag-compensated against (see withLagComp), not the newest packet received.
+      vst: Number(decoded && decoded[2]),
+      pvst: Number(decoded && decoded[0]),
       frames: frames.length > MAX_SUBFRAMES_PER_TICK ? frames.slice(frames.length - MAX_SUBFRAMES_PER_TICK) : frames
     });
     session._enqCount = (session._enqCount || 0) + 1;
@@ -28122,6 +28129,7 @@ var EvioSim = (() => {
     for (let i2 = 0; i2 < n3; i2++) {
       const batch = q2.shift();
       noteClientTickPlayed(playerState);
+      playerState._playViewTicks = Number.isFinite(batch.vst) ? { curr: batch.vst, prev: Number.isFinite(batch.pvst) ? batch.pvst : batch.vst } : null;
       try {
         if (session._carryFrames && session._carryFrames.length) {
           batch.frames = session._carryFrames.concat(batch.frames);

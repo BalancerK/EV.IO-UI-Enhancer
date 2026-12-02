@@ -4786,9 +4786,12 @@ function updateBroadcastPosition(playerState, dtSeconds, capOverride, targetPos,
 function withLagComp(shooter, sessions, fn) {
   const ps = shooter._ps;
   const rewound = [];
-  // The two server ticks the shooter was interpolating between when it fired (from its input).
-  const currTick = (Number.isFinite(shooter._viewServerTick) ? shooter._viewServerTick : -1) - LAGCOMP_INTERP;
-  const prevTick = (Number.isFinite(shooter._viewPrevServerTick) ? shooter._viewPrevServerTick : currTick) - LAGCOMP_INTERP;
+  // The two server ticks the shooter was interpolating between when it fired: those of the input
+  // being PLAYED, not the newest packet received (with inputPlayback the played input is older by
+  // the queue depth, and the newest packet's ticks put targets 1-2 ticks off — see the server's note).
+  const fv = shooter._playViewTicks || null;
+  const currTick = (fv ? fv.curr : Number.isFinite(shooter._viewServerTick) ? shooter._viewServerTick : -1) - LAGCOMP_INTERP;
+  const prevTick = (fv ? fv.prev : Number.isFinite(shooter._viewPrevServerTick) ? shooter._viewPrevServerTick : currTick + LAGCOMP_INTERP) - LAGCOMP_INTERP;
   // The client rewinds peer capsules at the SAME render alpha it fired its own position from
   // (Qcw4fab uses `c`), so use the firing sub-frame's alpha when sub-frame parity is on.
   const alpha = (SUBFRAME_SHOT && Number.isFinite(shooter._fireAlpha)) ? shooter._fireAlpha : LAGCOMP_ALPHA;
@@ -6951,6 +6954,7 @@ function enqueueClientInput(session, decoded) {
       // any real frame rate (240fps is ~12 sub-frames per 50ms tick).
       q[q.length - 1] = {
         clientTick,
+        vst: Number(decoded && decoded[2]), pvst: Number(decoded && decoded[0]),
         frames: merged.length > MAX_SUBFRAMES_PER_TICK
           ? merged.slice(merged.length - MAX_SUBFRAMES_PER_TICK)
           : merged,
@@ -6964,6 +6968,9 @@ function enqueueClientInput(session, decoded) {
   // newest are kept because they are the freshest input; the client legitimately sends about three.
   q.push({
     clientTick,
+    // The two server ticks the client was drawing between when it built this input — what a shot in
+    // it must be lag-compensated against (see withLagComp), not the newest packet received.
+    vst: Number(decoded && decoded[2]), pvst: Number(decoded && decoded[0]),
     frames: frames.length > MAX_SUBFRAMES_PER_TICK
       ? frames.slice(frames.length - MAX_SUBFRAMES_PER_TICK)
       : frames,
@@ -7129,6 +7136,8 @@ function processBufferedTick(session, globalTick, sessions) {
   for (let i = 0; i < n; i++) {
     const batch = q.shift();
     noteClientTickPlayed(playerState);
+    playerState._playViewTicks = Number.isFinite(batch.vst)
+      ? { curr: batch.vst, prev: Number.isFinite(batch.pvst) ? batch.pvst : batch.vst } : null;
     // ── Why this is wrapped, and why the echo advances in `finally` ──────────────────────────
     // The client's reconciler is TICK-INDEXED: it looks up its own prediction by the client tick
     // the server echoes back. The batch is already shift()ed off the queue by this point, so if
