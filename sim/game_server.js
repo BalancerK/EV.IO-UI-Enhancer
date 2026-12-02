@@ -2672,7 +2672,10 @@ let TDM_KILLS_TO_WIN = S.define({
   category: "Gameplay", label: "Team deathmatch: kills to win",
   desc: "The first team to this many kills wins the round (official 50). The round also ends on the timer.",
 }, (v) => { TDM_KILLS_TO_WIN = v; });
-function isTeamMode() { const m = S.get("gameMode"); return m === "team_deathmatch" || m === "infection" || m === "last_team_standing" || m === "capture_the_flag"; }
+function isTeamMode() { const m = S.get("gameMode"); return m === "team_deathmatch" || m === "infection" || m === "last_team_standing" || m === "capture_the_flag" || m === "search_and_destroy"; }
+function isSnd() { return S.get("gameMode") === "search_and_destroy"; }
+// The sub-round modes share one match flow (tickLtsMatch): last team standing and search & destroy.
+function isSubRoundMode() { const m = S.get("gameMode"); return m === "last_team_standing" || m === "search_and_destroy"; }
 function isCtf() { return S.get("gameMode") === "capture_the_flag"; }
 function isLts() { return S.get("gameMode") === "last_team_standing"; }
 function isTdm() { return S.get("gameMode") === "team_deathmatch"; }
@@ -2681,7 +2684,7 @@ function modeKillsToWin() { return isTdm() ? TDM_KILLS_TO_WIN : undefined; }
 // Kill-triggered regen exists only where the mode defines regenXTicksAfterKill (deathmatch, swords,
 // sniper_shotgun: 20). team_deathmatch and survival leave it undefined, so the client never heals on a
 // kill there and neither may we, or health disagrees after every kill.
-function modeHasKillRegen() { const m = S.get("gameMode"); return m !== "team_deathmatch" && m !== "survival" && m !== "infection" && m !== "last_team_standing" && m !== "capture_the_flag"; }
+function modeHasKillRegen() { const m = S.get("gameMode"); return m !== "team_deathmatch" && m !== "survival" && m !== "infection" && m !== "last_team_standing" && m !== "capture_the_flag" && m !== "search_and_destroy"; }
 function _blankTeamScore() { return { kills: 0, deaths: 0, score: 0, round_wins: 0, flags: 0 }; }
 // Where to splice extra blocks into a tick body: before 280 — and before a 279 riding just ahead of
 // it, which the decoder reads as part of the same trailer (279 -> 280 -> 281 -> 296...).
@@ -2867,8 +2870,159 @@ let LTS_ROUND_TICKS = S.define({
   category: "Gameplay", label: "Last team standing: sub-round length (ticks)",
   desc: "How long a sub-round lasts if neither team is wiped out (official 60 s = 1200 ticks). Running out of time wins nothing.",
 }, (v) => { LTS_ROUND_TICKS = v; });
-const LTS_BREAK_TICKS = 100;          // timeBetweenSubRounds 5 s
+const LTS_BREAK_TICKS = 100;          // timeBetweenSubRounds 5 s (both sub-round modes)
 const LTS_START_DELAY_TICKS = 100;    // startDelay 5 s
+
+// ── Search and Destroy ────────────────────────────────────────────────────────────────────────
+// Client gameModes.search_and_destroy (defuseTheBomb, countSubRounds 6, roundTime 90, startDelay 15,
+// bombDetonationSec 60, switchTeamsAtHalf, useTeamSpawns, noRespawn) and its shared PlayerState code,
+// plus an official private room on Depot recorded tick by tick:
+//   - same sub-round flow as last team standing: a 300-tick "Game starts in", 1800-tick sub-rounds,
+//     100-tick breaks; a timeout wins nothing; sides swap after half the sub-rounds
+//   - team 2 attacks: one random attacker spawns holding the bomb (weapon 635, a melee)
+//   - plant (client code): bomb in hand + fire held within 16 u of a bomb site (leash 18) for 80
+//     ticks -> bombHasBeenPlantedAt = tick, the bomb at their feet + 1, the planter on the sword
+//   - defuse (client code): a defender holds action 40 within 3 u of the bomb (leash 5) for 200 ticks
+//   - the bomb goes off bombDetonationSec after the plant -> attackers win; defused -> defenders win;
+//     a side wiped out loses (except attackers after a plant: the bomb still has to be defused)
+//   - the carrier dies -> the bomb drops where they fell; an attacker who touches it takes it
+let SND_SUBROUNDS = S.define({
+  key: "sndSubRounds", env: "EVIO_SND_SUBROUNDS", type: "int", def: 6, min: 2, max: 16,
+  category: "Gameplay", label: "Search and destroy: sub-rounds per game",
+  desc: "Sub-rounds in one game (official 6). Sides swap after half of them.",
+}, (v) => { SND_SUBROUNDS = v; });
+let SND_ROUND_TICKS = S.define({
+  key: "sndRoundTicks", env: "EVIO_SND_ROUND_TICKS", type: "int", def: 1800, min: 200, max: 12000,
+  category: "Gameplay", label: "Search and destroy: sub-round length (ticks)",
+  desc: "Time to plant (official 90 s = 1800 ticks). Running out of time before a plant wins nothing.",
+}, (v) => { SND_ROUND_TICKS = v; });
+let SND_BOMB_TICKS = S.define({
+  key: "sndBombTicks", env: "EVIO_SND_BOMB_TICKS", type: "int", def: 1200, min: 100, max: 6000,
+  category: "Gameplay", label: "Search and destroy: bomb timer (ticks)",
+  desc: "Time from the plant to the explosion (official bombDetonationSec 60 = 1200 ticks). The client shows this countdown.",
+}, (v) => { SND_BOMB_TICKS = v; });
+const BOMB_WEAPON_ID = 635;
+const PLANT_BOMB_TICKS = 80, DEFUSE_TICKS = 200;
+const BOMB_PLANT_DISTANCE = 16, BOMB_PLANT_LEASH_DISTANCE = 18;
+const BOMB_DEFUSE_DISTANCE = 3, BOMB_DEFUSE_LEASH_DISTANCE = 5;
+const DEFUSE_ACTION = 40, FIRE_ACTION = 5;
+const BOMB_PICKUP_RADIUS = 2.2;
+
+// One place for the numbers that differ between the two sub-round modes.
+function subRoundCfg() {
+  return isSnd()
+    ? { subRounds: SND_SUBROUNDS, roundTicks: SND_ROUND_TICKS, startDelay: 300, swapAtHalf: true }
+    : { subRounds: LTS_SUBROUNDS, roundTicks: LTS_ROUND_TICKS, startDelay: LTS_START_DELAY_TICKS, swapAtHalf: false };
+}
+function _held(p, action) {
+  const h = p && p.heldActions;
+  if (!h) return false;
+  return typeof h.has === 'function' ? h.has(action) : [...h].map(Number).includes(action);
+}
+function _giveBomb(p) {
+  if (!Array.isArray(p.weaponList)) p.weaponList = [];
+  if (!p.weaponList.includes(BOMB_WEAPON_ID)) p.weaponList = [...p.weaponList, BOMB_WEAPON_ID].sort((a, b) => a - b);
+  p.equippedWeaponId = BOMB_WEAPON_ID;
+  p.weaponSendCount = WEAPON_SEND_REPEAT_TICKS;
+}
+function _takeBomb(p) {
+  if (!p || !Array.isArray(p.weaponList) || !p.weaponList.includes(BOMB_WEAPON_ID)) return;
+  p.weaponList = p.weaponList.filter((w) => w !== BOMB_WEAPON_ID);
+  if (p.equippedWeaponId === BOMB_WEAPON_ID) {
+    p.equippedWeaponId = SWORD_WEAPON_ID;   // official: the planter ends up on the sword
+    p.weaponSendCount = WEAPON_SEND_REPEAT_TICKS;
+  }
+}
+function sndResetBomb(sessions) {
+  for (const s of sessions.values()) {
+    const p = s && s.playerState;
+    if (p) { _takeBomb(p); p.plantingBombTimer = 0; p.plantingBombSiteId = -1; p.defuseTimer = 0; }
+  }
+  match.bomb = { plantedAt: null, defused: false, pos: null, carrier: null };
+  const attackers = [...sessions.values()].filter((s) => s && s.accepted && s.teamId === 2 && _ltsAlive(s));
+  if (attackers.length) {
+    const a = attackers[Math.floor(Math.random() * attackers.length)];
+    _giveBomb(a.playerState);
+    match.bomb.carrier = a.playerId;
+  }
+}
+function _closestBombSite(p, maxDist) {
+  const sites = bpw.bombSites || [];
+  let best = -1, bestD = maxDist;
+  for (let i = 0; i < sites.length; i++) {
+    const d = Math.hypot(sites[i].x - p.position.x, sites[i].y - p.position.y, sites[i].z - p.position.z);
+    if (d <= bestD) { bestD = d; best = i; }
+  }
+  return best;
+}
+// Per tick during a sub-round: carrier / drop / pickup, plant, defuse. Returns the winning team, or 0.
+function tickSnd(sessions) {
+  const b = match.bomb || (match.bomb = { plantedAt: null, defused: false, pos: null, carrier: null });
+  const tick = _live.globalTick || 0;
+  if (b.plantedAt === null) {
+    // the carrier
+    if (b.carrier) {
+      const cs = sessions.get(b.carrier), cp = cs && cs.playerState;
+      if (!cp || !cs.accepted || !_ltsAlive(cs) || cs.teamId !== 2 || !(cp.weaponList || []).includes(BOMB_WEAPON_ID)) {
+        if (cp) { b.pos = { x: cp.position.x, y: cp.position.y + 1, z: cp.position.z }; _takeBomb(cp); }
+        b.carrier = null;
+      }
+    }
+    // a dropped bomb: an attacker who touches it takes it
+    if (!b.carrier && b.pos) {
+      for (const s of sessions.values()) {
+        const p = s && s.accepted && s.teamId === 2 && _ltsAlive(s) && s.playerState;
+        if (!p) continue;
+        if (Math.hypot(p.position.x - b.pos.x, p.position.z - b.pos.z) <= BOMB_PICKUP_RADIUS && Math.abs(p.position.y + 1 - b.pos.y) <= 3) {
+          _giveBomb(p); b.carrier = s.playerId; b.pos = null; break;
+        }
+      }
+    }
+    // planting (the client's own rule)
+    for (const s of sessions.values()) {
+      const p = s && s.accepted && s.playerState;
+      if (!p) continue;
+      if (!(_ltsAlive(s) && p.equippedWeaponId === BOMB_WEAPON_ID && _held(p, FIRE_ACTION) && (bpw.bombSites || []).length)) {
+        p.plantingBombSiteId = -1; p.plantingBombTimer = 0; continue;
+      }
+      const sites = bpw.bombSites;
+      const cur = p.plantingBombSiteId >= 0 ? sites[p.plantingBombSiteId] : null;
+      if (cur && Math.hypot(cur.x - p.position.x, cur.y - p.position.y, cur.z - p.position.z) <= BOMB_PLANT_LEASH_DISTANCE) p.plantingBombTimer++;
+      else {
+        const i = _closestBombSite(p, BOMB_PLANT_DISTANCE);
+        if (i >= 0) { p.plantingBombSiteId = i; p.plantingBombTimer = 1; } else { p.plantingBombSiteId = -1; p.plantingBombTimer = 0; }
+      }
+      if (p.plantingBombTimer >= PLANT_BOMB_TICKS) {
+        b.plantedAt = tick;
+        b.age = 0;   // ticks since the plant, counted here (independent of the global tick)
+        b.pos = { x: p.position.x, y: p.position.y + 1, z: p.position.z };
+        b.carrier = null;
+        _takeBomb(p);
+        p.plantingBombSiteId = -1; p.plantingBombTimer = 0;
+        match.timer = 99999999;   // official: the round clock stops; the bomb timer takes over
+        console.log(`[evio-local] S&D: ${s.displayName || s.playerId} planted the bomb`);
+        break;
+      }
+    }
+    return 0;
+  }
+  // planted: defusing (the client's own rule), then the bomb timer
+  for (const s of sessions.values()) {
+    const p = s && s.accepted && s.playerState;
+    if (!p) continue;
+    if (!(s.teamId === 1 && _ltsAlive(s) && _held(p, DEFUSE_ACTION) && !b.defused)) { p.defuseTimer = 0; continue; }
+    const d = Math.hypot(b.pos.x - p.position.x, b.pos.y - p.position.y, b.pos.z - p.position.z);
+    p.defuseTimer = (p.defuseTimer > 0 && d <= BOMB_DEFUSE_LEASH_DISTANCE) ? p.defuseTimer + 1 : (d <= BOMB_DEFUSE_DISTANCE ? 1 : 0);
+    if (p.defuseTimer >= DEFUSE_TICKS) {
+      b.defused = true; p.defuseTimer = 0;
+      console.log(`[evio-local] S&D: ${s.displayName || s.playerId} defused the bomb`);
+    }
+  }
+  if (b.defused) return 1;
+  b.age = (b.age || 0) + 1;
+  if (b.age >= SND_BOMB_TICKS) { console.log('[evio-local] S&D: the bomb went off'); return 2; }
+  return 0;
+}
 const LTS_REVIVE_TICKS = 60;          // resurrectionTime 3 s
 const RESURRECTION_RANGE = 3, RESURRECTION_LEASH_RANGE = 5;   // GameConstants
 const REVIVE_ACTION = 37;
@@ -2885,23 +3039,33 @@ function ltsRespawnAll(sessions) {
   }
 }
 function ltsStartSubRound(sessions) {
+  const cfg = subRoundCfg();
+  // switchTeamsAtHalf: after half the sub-rounds every player changes side; the round wins go with them
+  if (cfg.swapAtHalf && (match.sub || 0) === Math.floor(cfg.subRounds / 2)) {
+    for (const s of sessions.values()) if (s && s.accepted && (s.teamId === 1 || s.teamId === 2)) setTeam(s, 3 - s.teamId);
+    if (match.teamScores) { const t = match.teamScores[1]; match.teamScores[1] = match.teamScores[2]; match.teamScores[2] = t; }
+    console.log('[evio-local] S&D: sides swapped at half');
+  }
   match.sub = (match.sub || 0) + 1;
   match.gameMode = 0;
-  match.timer = LTS_ROUND_TICKS;
+  match.timer = cfg.roundTicks;
   match.gameStartsIn = 0;
   match.roundStartTick = _live.globalTick;
   ltsRespawnAll(sessions);
-  console.log(`[evio-local] LTS sub-round ${match.sub}/${LTS_SUBROUNDS}`);
+  if (isSnd()) sndResetBomb(sessions);
+  console.log(`[evio-local] ${isSnd() ? 'S&D' : 'LTS'} sub-round ${match.sub}/${cfg.subRounds}`);
 }
 function ltsNewGame(sessions) {
   startNewRound(sessions);           // stats, map rotation, team reshuffle, team scores
   match.sub = 0;
   match.gameMode = MATCH_STATE_WAITING;
-  match.gameStartsIn = LTS_START_DELAY_TICKS;
-  match.timer = LTS_ROUND_TICKS;
+  match.gameStartsIn = subRoundCfg().startDelay;
+  match.timer = subRoundCfg().roundTicks;
+  match.bomb = null;
 }
 function tickLtsMatch(sessions) {
-  if (!Number.isFinite(match.sub)) { match.sub = 0; match.gameMode = MATCH_STATE_WAITING; match.gameStartsIn = LTS_START_DELAY_TICKS; match.timer = LTS_ROUND_TICKS; }
+  const cfg = subRoundCfg();
+  if (!Number.isFinite(match.sub)) { match.sub = 0; match.gameMode = MATCH_STATE_WAITING; match.gameStartsIn = cfg.startDelay; match.timer = cfg.roundTicks; match.bomb = null; }
   if (match.gameMode === MATCH_STATE_WAITING) {          // "Game starts in N sec"
     match.gameStartsIn = Math.max(0, (match.gameStartsIn || 0) - 1);
     if (match.gameStartsIn <= 0) ltsStartSubRound(sessions);
@@ -2918,14 +3082,22 @@ function tickLtsMatch(sessions) {
       if (_ltsAlive(s)) alive[t]++;
     }
     let over = match.timer <= 0, winner = 0;
-    if (members[1] && members[2]) {
+    if (isSnd()) {
+      const r = tickSnd(sessions);
+      const planted = match.bomb && match.bomb.plantedAt !== null;
+      if (r) { over = true; winner = r; }
+      else if (members[1] && members[2]) {
+        if (alive[1] === 0) { over = true; winner = 2; }                    // defenders wiped
+        else if (alive[2] === 0 && !planted) { over = true; winner = 1; }   // attackers wiped before a plant
+      }
+    } else if (members[1] && members[2]) {
       if (alive[1] === 0 && alive[2] > 0) { over = true; winner = 2; }
       else if (alive[2] === 0 && alive[1] > 0) { over = true; winner = 1; }
       else if (alive[1] === 0 && alive[2] === 0) over = true;
     }
     if (over) {
       if (winner) teamScore(winner).round_wins = (teamScore(winner).round_wins || 0) + 1;
-      match.gameMode = match.sub >= LTS_SUBROUNDS ? ROUND_END_GAMEMODE : 2;
+      match.gameMode = match.sub >= cfg.subRounds ? ROUND_END_GAMEMODE : 2;
       match.timer = 0;
       console.log(`[evio-local] LTS sub-round ${match.sub} over: ${winner ? 'team ' + winner + ' wins' : 'no winner'} `
         + `(rounds ${teamScore(1).round_wins || 0}-${teamScore(2).round_wins || 0})`);
@@ -6010,6 +6182,9 @@ function preTickFire(p, frames) {
   if (p.reloadTicks > 0 && --p.reloadTicks <= 0) { p.reloadTicks = 0; _reloadDone = true; }
   try {
   if (p.deathStateTimer > 0 || p.healthPoints <= 0) return;
+  // The bomb never fires: the client's shot function returns early for an isBomb weapon (result 9) —
+  // holding fire with it only plants. Swinging it here put recoil on the server the client never had.
+  if (p.equippedWeaponId === 635) return;
   const isGun = !WEAPON_MELEE[p.equippedWeaponId];
   // Keep the magazine pointed at the equipped gun. For a REGULAR primary this gives a full clip —
   // harmless, since its reserve is unlimited (field_weapon_data startAmmo != 0), so a full mag on
@@ -7111,8 +7286,8 @@ function processDeathRespawn(sessions) {
       if (p.deathStateTimer > SURVIVAL_BLEEDOUT_TICKS) s.survivalOut = true;
     } else if (GAME_MODE === "survival" && s.isSurvivalBot) {
       survivalBotDeathTick(s, p);
-    } else if (isLts()) {
-      // no respawn: down until a teammate revives them or the next sub-round starts
+    } else if (isSubRoundMode()) {
+      // no respawn: down until a teammate revives them (last team standing) or the next sub-round
     } else if (p.deathStateTimer > RESPAWN_TICKS) {
       respawnPlayerNow(p);
     }
@@ -7230,7 +7405,7 @@ function _distance(a, b) {
 function pickSpawnFor(p, sessions) {
   let spawns = activeSpawnPoints();
   // useTeamSpawns (last team standing): the team's own pads when the map has any.
-  if (isLts() && p && (p.teamId === 1 || p.teamId === 2) && Array.isArray(bpw.spawnPoints)) {
+  if (isSubRoundMode() && p && (p.teamId === 1 || p.teamId === 2) && Array.isArray(bpw.spawnPoints)) {
     const own = bpw.spawnPoints.filter((q) => q && (p.teamId === 1 ? q.team1 : q.team2));
     if (own.length) spawns = own;
   }
@@ -9419,6 +9594,11 @@ function appendPlayerTickBody(body, playerId, playerState = createPlayerSimState
       if (wl.includes(ZOMBIE_MELEE_WEAPON_ID)) body.push(135, ZOMBIE_MELEE_WEAPON_ID, 132, 999999, 133, 999999, 134, 0);
       else body.push(135, -1, ZOMBIE_MELEE_WEAPON_ID);   // a human again (new round)
     }
+    if (isSnd()) {
+      // playerHasBomb = weapons[635].clip > 0: the bomb is a weapon slot (a melee, so not in the loop above)
+      if (wl.includes(BOMB_WEAPON_ID)) body.push(135, BOMB_WEAPON_ID, 132, 999999, 133, 999999, 134, 0);
+      else body.push(135, -1, BOMB_WEAPON_ID);
+    }
     if (isCtf()) {
       // playerHasFlag = weapons[523].clip > 0: the carried flag is a weapon slot
       if (playerState._ctfCarrying) body.push(135, FLAG_WEAPON_ID, 132, 999999, 133, 999999, 134, 0);
@@ -9626,6 +9806,9 @@ function appendPlayerTickBody(body, playerId, playerState = createPlayerSimState
       // always -1/0 there, so the client's revive-progress UI never has anything to show.
       200, Number.isFinite(playerState.reviveTargetId) ? playerState.reviveTargetId : -1,
       201, Number.isFinite(playerState.reviveHoldTicks) ? playerState.reviveHoldTicks : 0,
+      // 202 plantingBombSiteId / 203 plantingBombTimer / 204 defuseTimer (search and destroy)
+      ...(isSnd() ? [202, Number.isFinite(playerState.plantingBombSiteId) ? playerState.plantingBombSiteId : -1,
+        203, playerState.plantingBombTimer | 0, 204, playerState.defuseTimer | 0] : []),
       // 207 isThirdPerson: kept FALSE. (isThirdPerson would push a DEAD player into the spectator branch
       // (:53201) instead of the alive=4 killcam else-branch, and is meant for a manual 3rd-person toggle.)
       207, false,
@@ -9859,7 +10042,7 @@ function buildTickBody(playerId, tick, playerState = createPlayerSimState(), pee
   // 280 goes last — after all 244 entity blocks, matching buildFirstSpawnBody.
   // (Always sent: every flusher inserts its blocks before the LAST 280, so it must be present.)
   // 279 subRoundCounter — right before 280 (see _before280: inserts keep it attached).
-  if (isLts()) body.push(279, match.sub | 0);
+  if (isSubRoundMode()) body.push(279, match.sub | 0);
   body.push(280, ROUNDS_ENABLED ? match.gameMode : GAME_PHASE);
   // 296 teamScores: right after 280/281, before 297/298 (the decoder loops `while (296 === a[i])`).
   if (isTeamMode()) {
@@ -9869,7 +10052,7 @@ function buildTickBody(playerId, tick, playerState = createPlayerSimState(), pee
     }
   }
   // 297 gameStartsIn: last team standing's "Game starts in N sec" (0 once play is under way).
-  if (isLts()) body.push(297, match.gameMode === MATCH_STATE_WAITING ? (match.gameStartsIn | 0) : 0);
+  if (isSubRoundMode()) body.push(297, match.gameMode === MATCH_STATE_WAITING ? (match.gameStartsIn | 0) : 0);
   // 298 Qpa5f8z — the tick the current round started. 298 > 280 numerically so it rides here, in
   // the post-entity-loop ascending trailer, not the pre-loop header. Survival's own HUD ("Wave
   // {N} spawns in {time}", "{N} bots alive") computes elapsed round time from this entirely
@@ -9894,6 +10077,13 @@ function buildTickBody(playerId, tick, playerState = createPlayerSimState(), pee
     body.push(328, r(f1.x), 329, r(f1.y), 330, r(f1.z), 331, r(f2.x), 332, r(f2.y), 333, r(f2.z),
       334, f1.carrier, 335, f2.carrier, 336, !!f1.home, 337, !!f2.home,
       338, r(st[1].x), 339, r(st[1].y), 340, r(st[1].z), 341, r(st[2].x), 342, r(st[2].y), 343, r(st[2].z));
+  }
+  // 352-356 the bomb: defused, planted-at tick, position (null while it is carried / not in play).
+  if (isSnd()) {
+    const b = match.bomb || {};
+    const rr = (v) => Math.round(v * 1000) / 1000;
+    body.push(352, !!b.defused, 353, b.plantedAt === undefined ? null : b.plantedAt,
+      354, b.pos ? rr(b.pos.x) : null, 355, b.pos ? rr(b.pos.y) : null, 356, b.pos ? rr(b.pos.z) : null);
   }
 
   return body;
@@ -10583,7 +10773,7 @@ async function loadTestMap(sessions, bytes, name) {
 function applyLoadedMap(sessions, loaded) {
   bpw.setActiveWorld({
     world: loaded.world, spawns: loaded.spawns, teleporters: loaded.teleporters,
-    navmesh: loaded.navmesh, pickupPoints: loaded.pickupPoints, objectivePoints: loaded.objectivePoints,
+    navmesh: loaded.navmesh, pickupPoints: loaded.pickupPoints, objectivePoints: loaded.objectivePoints, bombSites: loaded.bombSites,
     vertices: loaded.vertices,
     indices: loaded.indices, groupIds: loaded.groupIds, name: loaded.map.title,
   });
@@ -10717,7 +10907,7 @@ function startNewRound(sessions) {
 // Advance the match clock one tick. Call once per server tick, before building bodies.
 function tickMatch(sessions) {
   if (!ROUNDS_ENABLED) return;
-  if (isLts()) { tickLtsMatch(sessions); _tickPeerReintro(sessions); return; }
+  if (isSubRoundMode()) { tickLtsMatch(sessions); _tickPeerReintro(sessions); return; }
   if (Number.isFinite(match.sub) && match.sub !== 0) match.sub = 0;   // left last team standing
   const wasPlaying = match.gameMode === 0;
   match.timer -= 1;
@@ -11174,7 +11364,7 @@ let SWORD_BOT_LEVEL = S.define({
 // applyDamage's gameMode branch. Everything below is additive: when gameMode is "deathmatch"
 // (the default), none of this runs and behavior is unchanged from before this section existed.
 let GAME_MODE = S.define({
-  key: "gameMode", env: "EVIO_GAME_MODE", type: "enum", choices: ["deathmatch", "survival", "sniper_shotgun", "swords", "team_deathmatch", "infection", "last_team_standing", "capture_the_flag"], def: "deathmatch",
+  key: "gameMode", env: "EVIO_GAME_MODE", type: "enum", choices: ["deathmatch", "survival", "sniper_shotgun", "swords", "team_deathmatch", "infection", "last_team_standing", "capture_the_flag", "search_and_destroy"], def: "deathmatch",
   category: "Survival", label: "Game mode",
   desc: "\"deathmatch\" (default, respawn-on-timer, PvP) or \"survival\" (co-op vs. escalating "
       + "bot waves, no respawn, no PvP — see the other Survival settings for the wave curve). "
@@ -11190,7 +11380,7 @@ let GAME_MODE = S.define({
   // same as any other mode "preset" would.
   if (v === "survival") S.set("botDamageMult", 0.2, "survival-mode-default");
   swapPlainPoolBotsForMode();   // swords mode wants sword bots in the botCount pool, other modes gun bots
-  if (v === "last_team_standing" && typeof match !== "undefined") match.sub = NaN;   // tickLtsMatch starts a game
+  if ((v === "last_team_standing" || v === "search_and_destroy") && typeof match !== "undefined") match.sub = NaN;   // tickLtsMatch starts a game
 });
 // The first round's clock was set at load, before this setting existed (see _isSurvivalMode); give
 // a server started in survival its endless clock now. Nothing has ticked yet at this point.

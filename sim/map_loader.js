@@ -227,7 +227,7 @@ async function loadMap(idOrTitleOrUrl) {
   const spawns = bpw.resolveSpawnsToFloor(built.world, built.spawns, map.title);
   const entry = {
     map, world: built.world, spawns, teleporters: built.teleporters || [],
-    navmesh: built.navmesh || [], pickupPoints: built.pickupPoints || [], objectivePoints: built.objectivePoints || [],
+    navmesh: built.navmesh || [], pickupPoints: built.pickupPoints || [], objectivePoints: built.objectivePoints || [], bombSites: built.bombSites || [],
     vertices: built.vertices, indices: built.indices, groupIds: built.groupIds,
     tris: built.indices.length / 3,
   };
@@ -282,7 +282,7 @@ async function buildTestMap(bytes, name) {
   const map = { nid: `test:${key}`, title, evmapUrl: testMapUrl(key), thumbUrl: null, largeImageUrl: null,
                 inRotation: false, test: true, key };
   return { map, world: built.world, spawns, teleporters: built.teleporters || [],
-           navmesh: built.navmesh || [], pickupPoints: built.pickupPoints || [], objectivePoints: built.objectivePoints || [],
+           navmesh: built.navmesh || [], pickupPoints: built.pickupPoints || [], objectivePoints: built.objectivePoints || [], bombSites: built.bombSites || [],
            vertices: built.vertices, indices: built.indices, groupIds: built.groupIds,
            tris: built.indices.length / 3, fromCache: false, buf };
 }

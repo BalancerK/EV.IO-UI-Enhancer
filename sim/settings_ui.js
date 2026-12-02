@@ -37,6 +37,7 @@ const MODES = [
   { id: 'infection', label: 'Infection' },
   { id: 'last_team_standing', label: 'Last Team Standing' },
   { id: 'capture_the_flag', label: 'Capture the Flag' },
+  { id: 'search_and_destroy', label: 'Search and Destroy' },
   { id: 'swords', label: 'Swords' },
   { id: 'sniper_shotgun', label: 'Sniper Shotgun' },
   { id: 'survival', label: 'Survival' },
@@ -56,6 +57,7 @@ const META = {
   tdmKillsToWin: ['match', B, ['team_deathmatch']],
   ltsSubRounds: ['match', B, ['last_team_standing']], ltsRoundTicks: ['match', B, ['last_team_standing']],
   ctfFlagsToWin: ['match', B, ['capture_the_flag']],
+  sndSubRounds: ['match', B, ['search_and_destroy']], sndRoundTicks: ['match', B, ['search_and_destroy']], sndBombTicks: ['match', B, ['search_and_destroy']],
 
   // ── Survival internals (the rest of the Survival category is basic, see survivalKey) ──────
   survivalBotRemovalGraceTicks: ['match', A, ['survival']],
