@@ -36,6 +36,8 @@
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
   var settingsCache = [];
+  var settingGroups = [];
+  var settingModes = [];
   var openCats = {};
 
   function toast(msg, isErr) {
@@ -160,9 +162,12 @@
     $('uptime').textContent = fmtUptime(st.uptimeMs);
     $('wsUrl').textContent = st.listening || '';
     $('mapPill').textContent = st.map || '–';
-    $('roundPill').textContent = st.round + ' · ' + st.roundPhase + ' · ' + st.roundSecondsLeft + 's';
-    $('modePill').textContent = (st.swordOnly ? 'sword-only' : 'all weapons')
-      + ' · ' + st.tickModel + ' · echo ' + st.echoLagTicks;
+    // Survival runs without a clock (999999 ticks): say so instead of a five-digit countdown.
+    var secs = st.roundSecondsLeft;
+    $('roundPill').textContent = st.round + ' · ' + st.roundPhase
+      + (secs > 20000 ? ' · no limit' : ' · ' + Math.max(0, Math.round(secs)) + 's');
+    var ml = settingModes.filter(function (m) { return m.id === st.gameMode; })[0];
+    $('modePill').textContent = ml ? ml.label : (st.gameMode || '–');
 
     // ── Netcode health ────────────────────────────────────────────────────
     // Three faults here were each invisible for weeks, so surface them permanently rather than
@@ -393,7 +398,7 @@
         // textContent throughout — preset text is ours, but building DOM by string concatenation is
         // how an injection bug eventually arrives.
         var t = document.createElement('span'); t.className = 'pTitle';
-        t.textContent = (p.emoji ? p.emoji + '  ' : '') + p.label;
+        t.textContent = p.label;
         var d2 = document.createElement('span'); d2.className = 'pDesc';
         d2.textContent = p.desc + ' (' + p.keys + ' settings)';
         b.appendChild(t); b.appendChild(d2);
@@ -415,13 +420,71 @@
 
   // ── Settings ────────────────────────────────────────────────────────────
   function loadSettings() {
-    var fi = $('settingFilter'), co = $('changedOnly');
+    var fi = $('settingFilter'), co = $('changedOnly'), adv = $('showAdvanced');
     if (fi && !fi._wired) { fi._wired = 1; fi.addEventListener('input', renderSettings); }
     if (co && !co._wired) { co._wired = 1; co.addEventListener('change', renderSettings); }
+    if (adv && !adv._wired) {
+      adv._wired = 1;
+      try { adv.checked = localStorage.getItem('evioShowAdvanced') === '1'; } catch (e) {}
+      adv.addEventListener('change', function () {
+        try { localStorage.setItem('evioShowAdvanced', adv.checked ? '1' : '0'); } catch (e) {}
+        renderSettings(); renderModeCard();
+      });
+    }
     fetch('/api/settings').then(function (r) { return r.json(); }).then(function (d) {
       settingsCache = d.settings;
+      settingGroups = d.groups || [];
+      settingModes = d.modes || [];
       renderSettings();
+      renderModeCard();
     });
+  }
+  function showAdvanced() {
+    var on = !!(($('showAdvanced') || {}).checked);
+    document.body.classList.toggle('adv', on);
+    return on;
+  }
+  // Hidden settings are never listed; advanced ones only with "show advanced".
+  function tierVisible(s) { return s.tier !== 'hidden' && (s.tier !== 'advanced' || showAdvanced()); }
+
+  // ── Game mode card ──────────────────────────────────────────────────────
+  var MODE_DESC = {
+    deathmatch: 'Everyone for themselves. Kill regen on.',
+    team_deathmatch: 'Two teams, first to the kill target wins. Teammates cannot hurt each other; bots are dealt out evenly and reshuffled every round.',
+    swords: 'Swords only, no weapon pickups, deathmatch movement. Bots are sword bots.',
+    sniper_shotgun: 'Sniper Rifle and Shotgun with infinite ammo, plus the sword. No weapon pickups.',
+    survival: 'Co-op against escalating bot waves. No respawn: the run ends when the whole team is down.'
+  };
+  function renderModeCard() {
+    var pick = $('modePick'), box = $('modeSettings'), desc = $('modeDesc');
+    if (!pick || !box) return;
+    var gm = settingsCache.filter(function (s) { return s.key === 'gameMode'; })[0];
+    if (!gm) return;
+    var modes = settingModes.length ? settingModes : (gm.choices || []).map(function (c) { return { id: c, label: c }; });
+    modes = modes.filter(function (m) { return !gm.choices || gm.choices.indexOf(m.id) !== -1; });
+    pick.innerHTML = '';
+    modes.forEach(function (m) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-checked', m.id === gm.value ? 'true' : 'false');
+      b.textContent = m.label;
+      b.onclick = function () { if (m.id !== gm.value) commit('gameMode', m.id, null); };
+      pick.appendChild(b);
+    });
+    if (desc) desc.textContent = MODE_DESC[gm.value] || '';
+    var own = settingsCache.filter(function (s) {
+      return s.modes && s.modes.indexOf(gm.value) !== -1 && tierVisible(s);
+    });
+    box.innerHTML = '';
+    if (!own.length) {
+      var e = document.createElement('div');
+      e.className = 'empty';
+      e.textContent = 'This mode has no settings of its own — the general ones apply.';
+      box.appendChild(e);
+      return;
+    }
+    own.forEach(function (s) { box.appendChild(settingRow(s)); });
   }
 
   function commit(key, value, el) {
@@ -463,39 +526,55 @@
     return q.split(/\s+/).every(function (t) { return hay.indexOf(t) !== -1; });
   }
 
+  // Settings are grouped by the dashboard sections from settings_ui.js (not the raw registry
+  // category), hidden ones never appear, advanced ones need "show advanced", and a mode's own
+  // settings live in the Game mode card unless a search is looking for them.
   function renderSettings() {
     var q = (($('settingFilter') || {}).value || '').trim().toLowerCase();
     var onlyChanged = !!(($('changedOnly') || {}).checked);
-    var visible = settingsCache.filter(function (s) {
+    // gameMode itself is the Game mode card.
+    var shown = settingsCache.filter(function (s) { return s.key !== 'gameMode' && tierVisible(s) && (!s.modes || q); });
+    var visible = shown.filter(function (s) {
       return settingMatches(s, q) && (!onlyChanged || isChanged(s));
     });
     var cnt = $('settingCount');
     if (cnt) {
       cnt.textContent = (q || onlyChanged)
-        ? visible.length + ' / ' + settingsCache.length
-        : settingsCache.length + ' settings';
+        ? visible.length + ' / ' + shown.length
+        : shown.length + ' settings';
     }
-    var byCat = {};
-    visible.forEach(function (s) { (byCat[s.category] = byCat[s.category] || []).push(s); });
-    var order = ['Gameplay', 'Combat', 'Bots', 'Movement', 'Netcode', 'Grenades', 'Feedback', 'Protocol', 'Server', 'Debug'];
-    var cats = Object.keys(byCat).sort(function (a, b) {
+    var byGroup = {};
+    visible.forEach(function (s) { (byGroup[s.group] = byGroup[s.group] || []).push(s); });
+    var order = settingGroups.map(function (g) { return g.id; });
+    var groups = Object.keys(byGroup).sort(function (a, b) {
       var ia = order.indexOf(a), ib = order.indexOf(b);
       return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
     });
+    var meta = {};
+    settingGroups.forEach(function (g) { meta[g.id] = g; });
     var root = $('settings');
     root.innerHTML = '';
-    cats.forEach(function (cat) {
+    if (!groups.length) {
+      var e = document.createElement('div');
+      e.className = 'empty';
+      e.textContent = q ? 'No setting matches that search.' : 'Nothing to show.';
+      root.appendChild(e);
+      return;
+    }
+    groups.forEach(function (gid) {
       var det = document.createElement('details');
       det.className = 'cat';
-      if (openCats[cat] === undefined) openCats[cat] = (cat === 'Gameplay' || cat === 'Combat' || cat === 'Bots');
-      // While a filter is active every surviving category is opened — otherwise a match can sit
+      if (openCats[gid] === undefined) openCats[gid] = (gid === 'match' || gid === 'bots' || gid === 'damage');
+      // While a filter is active every surviving group is opened — otherwise a match can sit
       // hidden inside a collapsed group and the search looks broken.
-      det.open = (q || onlyChanged) ? true : openCats[cat];
-      det.addEventListener('toggle', function () { openCats[cat] = det.open; });
+      det.open = (q || onlyChanged) ? true : openCats[gid];
+      det.addEventListener('toggle', function () { openCats[gid] = det.open; });
       var sum = document.createElement('summary');
-      sum.innerHTML = '<span>' + cat + '</span><span class="count">' + byCat[cat].length + '</span>';
+      var g = meta[gid] || { label: gid, desc: '' };
+      sum.innerHTML = '<span>' + g.label + (g.desc ? '<span class="groupDesc">' + g.desc + '</span>' : '')
+        + '</span><span class="count">' + byGroup[gid].length + '</span>';
       det.appendChild(sum);
-      byCat[cat].forEach(function (s) { det.appendChild(settingRow(s)); });
+      byGroup[gid].forEach(function (s) { det.appendChild(settingRow(s)); });
       root.appendChild(det);
     });
   }

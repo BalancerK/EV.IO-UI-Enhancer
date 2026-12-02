@@ -212,6 +212,34 @@
     .setting input[type=number], .setting input[type=text], .setting select { width:100%; max-width:220px; }
   }
 
+  /* ── Game mode card ───────────────────────────────────────────────────────
+     Segmented picker: one button per mode, the live one filled. The chosen mode's own settings
+     sit directly underneath, so "pick a mode, tune it" is one place. */
+  .modePick { display:flex; flex-wrap:wrap; gap:var(--s1); }
+  .modePick button { min-height:36px; padding:8px 14px; font-size:13px; border-radius:999px; }
+  .modePick button[aria-checked="true"] { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .modePick button[aria-checked="true"]:hover { color:#fff; filter:brightness(1.08); }
+  #modeSettings .setting { padding-left:var(--s3); }
+  #modeSettings .empty { padding:14px var(--s3) 18px; text-align:left; }
+  .groupDesc { font-weight:400; font-size:12px; color:var(--dim); margin-left:10px; }
+  /* The group title takes the free space, so the arrow / title / count read left-to-right. */
+  .cat > summary > span:first-of-type { flex:1; min-width:0; }
+  /* Settings get the whole width: one long list, not half a page next to nothing. */
+  section[data-panel="settings"] { grid-column:1/-1; }
+  /* Descriptions are reference text: two lines until the row is hovered or focused. */
+  .setting .desc { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .setting:hover .desc, .setting:focus-within .desc { display:block; }
+  /* On/off settings read as switches: a 36x20 track with a 14px knob, accent when on. */
+  .setting .ctl input[type=checkbox] { appearance:none; -webkit-appearance:none; width:36px; height:20px;
+    margin:0; border-radius:999px; background:var(--line2); position:relative; cursor:pointer;
+    transition:background .15s; flex:none; }
+  .setting .ctl input[type=checkbox]::before { content:''; position:absolute; top:3px; left:3px;
+    width:14px; height:14px; border-radius:50%; background:#fff; transition:transform .15s; }
+  .setting .ctl input[type=checkbox]:checked { background:var(--accent); }
+  .setting .ctl input[type=checkbox]:checked::before { transform:translateX(16px); }
+  /* Env var names are for operators; shown with "show advanced". */
+  body:not(.adv) .setting .env { display:none; }
+
   /* ── Toasts ─────────────────────────────────────────────────────────────── */
   .toast { position:fixed; right:var(--s3); bottom:var(--s3); z-index:20; display:flex;
            flex-direction:column; gap:var(--s1); max-width:min(360px, calc(100vw - 2*var(--s3))); }
@@ -245,11 +273,11 @@
 </header>
 
 <nav id="tabs" role="tablist" aria-label="Dashboard sections">
-  <button role="tab" data-tab="overview" aria-selected="true">📊 Overview</button>
-  <button role="tab" data-tab="players"  aria-selected="false">👥 Players</button>
-  <button role="tab" data-tab="controls" aria-selected="false">🎛️ Controls</button>
-  <button role="tab" data-tab="map"      aria-selected="false">🗺️ Map</button>
-  <button role="tab" data-tab="settings" aria-selected="false">⚙️ Settings</button>
+  <button role="tab" data-tab="overview" aria-selected="true">Overview</button>
+  <button role="tab" data-tab="players"  aria-selected="false">Players</button>
+  <button role="tab" data-tab="controls" aria-selected="false">Controls</button>
+  <button role="tab" data-tab="map"      aria-selected="false">Map</button>
+  <button role="tab" data-tab="settings" aria-selected="false">Settings</button>
   <span class="navSpacer"></span>
   <span class="muted navHint">press <kbd>1</kbd>–<kbd>5</kbd></span>
 </nav>
@@ -282,6 +310,15 @@
       <code>https://ev.io/?evioCustom=1&amp;server=ws://127.0.0.1:8080</code></div>
   </section>
 
+  <section data-panel="controls" class="modeCard">
+    <h2>Game mode <span class="muted">players rejoin to pick up a new mode</span></h2>
+    <div class="body">
+      <div class="modePick" id="modePick" role="radiogroup" aria-label="Game mode"></div>
+      <p class="muted note" id="modeDesc"></p>
+    </div>
+    <div id="modeSettings"></div>
+  </section>
+
   <section data-panel="controls">
     <h2>Announce <span class="muted">say something to everyone in game chat</span></h2>
     <div class="body">
@@ -291,10 +328,10 @@
         <button id="announceSend" class="primary">Send</button>
       </div>
       <div class="chipRow" id="announceQuick">
-        <button class="chip" data-msg="Round starting — good luck!">🏁 Round starting</button>
-        <button class="chip" data-msg="Server restarting shortly.">🔧 Restarting soon</button>
-        <button class="chip" data-msg="Switching map — hold on.">🗺️ Map change</button>
-        <button class="chip" data-msg="gg!">👏 gg</button>
+        <button class="chip" data-msg="Round starting — good luck!">Round starting</button>
+        <button class="chip" data-msg="Server restarting shortly.">Restarting soon</button>
+        <button class="chip" data-msg="Switching map — hold on.">Map change</button>
+        <button class="chip" data-msg="gg!">gg</button>
       </div>
       <p class="muted note">Announcements are HTML-escaped before they are sent. The client renders
         chat with <code>innerHTML</code>, so this is what stops a message becoming script injection
@@ -306,18 +343,18 @@
     <h2>Match <span class="muted" id="matchInfo"></span></h2>
     <div class="body">
       <div class="chipRow">
-        <button data-srv="restartround">🔄 Restart round</button>
-        <button data-srv="endround">⏭️ End round now</button>
-        <button data-srv="addtime" data-arg="1200">➕ 1 min</button>
-        <button data-srv="addtime" data-arg="-1200">➖ 1 min</button>
+        <button data-srv="restartround">Restart round</button>
+        <button data-srv="endround">End round now</button>
+        <button data-srv="addtime" data-arg="1200">+1 min</button>
+        <button data-srv="addtime" data-arg="-1200">−1 min</button>
       </div>
       <h3>Everyone</h3>
       <div class="chipRow">
-        <button data-srv="healall">💚 Heal all</button>
-        <button data-srv="respawnall">♻️ Respawn all</button>
-        <button data-srv="gather">🧲 Gather all</button>
-        <button data-srv="slapall" data-arg="18" class="fun">👋 Slap all</button>
-        <button data-srv="killall" class="danger">💀 Kill all</button>
+        <button data-srv="healall">Heal all</button>
+        <button data-srv="respawnall">Respawn all</button>
+        <button data-srv="gather">Gather all</button>
+        <button data-srv="slapall" data-arg="18" class="fun">Slap all</button>
+        <button data-srv="killall" class="danger">Kill all</button>
       </div>
       <p class="muted note">“Gather” pulls everyone to spawn 0 in a ring so they do not land inside
         one another. “Slap” is the grenade impulse path, so the client reconciles it as ordinary
@@ -367,6 +404,7 @@
       <input id="settingFilter" type="search" placeholder="Filter settings — name, key, or description…"
              autocomplete="off" spellcheck="false">
       <label><input type="checkbox" id="changedOnly"> changed only</label>
+      <label title="Netcode, hit detection, connection limits and other rarely needed knobs"><input type="checkbox" id="showAdvanced"> show advanced</label>
       <span class="muted" id="settingCount"></span>
     </div>
     <div id="settings"></div>

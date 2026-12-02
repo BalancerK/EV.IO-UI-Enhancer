@@ -799,7 +799,7 @@ async function handleAdminRequest(path, method, body) {
             return { ok: true, status: 200, body: sim.gameServer.getStatus() };
         }
         if (method === 'GET' && path === '/api/settings') {
-            return { ok: true, status: 200, body: { settings: S.list(), persistence: S.persistenceStatus() } };
+            return { ok: true, status: 200, body: { settings: S.list(), groups: S.UI_GROUPS, modes: S.UI_MODES, persistence: S.persistenceStatus() } };
         }
         if (method === 'GET' && path === '/api/log') {
             return { ok: true, status: 200, body: { log: S.changeLog() } };

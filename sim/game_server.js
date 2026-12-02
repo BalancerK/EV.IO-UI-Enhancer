@@ -1790,7 +1790,7 @@ let PICKUP_ENABLED = S.define({
       + "dies, then it's cleared — it never becomes a permanent part of their loadout.",
 }, (v) => { PICKUP_ENABLED = v; });
 let PICKUP_BOT_ENABLED = S.define({
-  key: "botWeaponPickupsEnabled", env: "EVIO_BOT_WEAPON_PICKUPS", type: "bool", def: true,
+  key: "botWeaponPickupsEnabled", env: "EVIO_BOT_WEAPON_PICKUPS", type: "bool", def: false,
   category: "Bots", label: "Bots can pick up special weapons",
   desc: "OFF stops BOTS from taking Sniper/Shotgun/Rocket/SMG/Grenade Launcher pickups — real "
       + "players are completely unaffected either way. A point a bot walks past while this is off "
@@ -2270,10 +2270,28 @@ if (SWORD_ONLY) console.log("[evio-local] SWORD-ONLY mode: all players carry onl
 let PING_FLOOR_MS = S.define({
   key: "pingFloorMs", env: "EVIO_PING_FLOOR_MS", type: "int", def: 40, min: 0, max: 500,
   category: "Extension host", label: "Minimum displayed ping (ms)",
-  desc: "Floors the client's displayed ping by delaying only the latency-RPC reply — gameplay "
-      + "packets (tick state, combat) are never delayed. 0 disables (shows the true near-0ms "
-      + "round trip of the Port relay).",
+  desc: "Players whose real ping is below this are shown about this much: only the latency-RPC reply "
+      + "is held, by the shortfall (a player already above it gets nothing added). Gameplay packets "
+      + "are never delayed. 0 disables (shows the true near-0 ms round trip of the Port relay).",
 }, (v) => { PING_FLOOR_MS = v; });
+
+// How long to hold this ping reply so the displayed ping is at least PING_FLOOR_MS — see the "8"
+// case. Samples: time from our previous reply to this request (one real round trip, as the client's
+// pings are sequential); gaps over 1.5 s are a new ping burst, not a round trip, and are ignored.
+const PING_SAMPLE_MAX_GAP_MS = 1500;
+const PING_SAMPLES_KEPT = 8;
+function pingFloorDelay(ws, now) {
+  if (!ws) return PING_FLOOR_MS;
+  if (Number.isFinite(ws._pingRepliedAt)) {
+    const gap = now - ws._pingRepliedAt;
+    if (gap >= 0 && gap <= PING_SAMPLE_MAX_GAP_MS) {
+      (ws._pingSamples = ws._pingSamples || []).push(gap);
+      if (ws._pingSamples.length > PING_SAMPLES_KEPT) ws._pingSamples.shift();
+    }
+  }
+  const real = ws._pingSamples && ws._pingSamples.length ? Math.min(...ws._pingSamples) : 0;
+  return Math.max(0, PING_FLOOR_MS - real);
+}
 
 function handleBacktickRpc(ws, text) {
   const secondTick = text.indexOf("`", 1);
@@ -2325,8 +2343,20 @@ function handleBacktickRpc(ws, text) {
       // "fast." Delaying only THIS response — not tick/state/combat packets, which stay at true
       // zero added latency — gives a realistic-looking floor without touching gameplay
       // responsiveness at all.
+      //
+      // It is a FLOOR, not an offset: only the shortfall is added. The client sends its pings one
+      // after another (each waits for the previous reply), so the gap from our reply to the next
+      // ping request is one real round trip. The lowest of the last few gaps is this player's real
+      // ping; the reply is delayed by max(0, floor - real), so a near-0 ms player reads ~floor and a
+      // player already above the floor gets nothing added.
       if (PING_FLOOR_MS > 0) {
-        setTimeout(() => safeSend(ws, "`" + JSON.stringify(1)), PING_FLOOR_MS);
+        const delay = pingFloorDelay(ws, Date.now());
+        if (delay > 0) {
+          setTimeout(() => { ws._pingRepliedAt = Date.now(); safeSend(ws, "`" + JSON.stringify(1)); }, delay);
+          return true;
+        }
+        ws._pingRepliedAt = Date.now();
+        safeSend(ws, "`" + JSON.stringify(1));
         return true;
       }
       response = 1;
@@ -11513,6 +11543,7 @@ function getStatus() {
     // "down" during a normal deploy's drain window.
     draining: !!_live.draining,
     tickErrors: _live.tickErrors || 0,
+    gameMode: GAME_MODE,
     // Tick-budget health. tickOverruns rising is the earliest warning of overload — it climbs before
     // the measured tickRate visibly falls, because a few slow ticks are absorbed by the scheduler.
     tickOverruns: _live.tickOverruns || 0,

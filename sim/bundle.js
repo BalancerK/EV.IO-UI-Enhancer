@@ -2219,8 +2219,8 @@ var EvioSim = (() => {
       return this.multiplyMatrices(t2, this);
     }
     multiplyMatrices(t2, e2) {
-      const i2 = t2.elements, s2 = e2.elements, r2 = this.elements, n3 = i2[0], a2 = i2[4], o2 = i2[8], h2 = i2[12], l2 = i2[1], c2 = i2[5], u2 = i2[9], d2 = i2[13], p2 = i2[2], m2 = i2[6], y2 = i2[10], g2 = i2[14], f2 = i2[3], x2 = i2[7], b2 = i2[11], v2 = i2[15], w2 = s2[0], M2 = s2[4], S2 = s2[8], _2 = s2[12], A2 = s2[1], T2 = s2[5], z2 = s2[9], C2 = s2[13], I2 = s2[2], B2 = s2[6], k2 = s2[10], O2 = s2[14], P2 = s2[3], R2 = s2[7], N2 = s2[11], V2 = s2[15];
-      return r2[0] = n3 * w2 + a2 * A2 + o2 * I2 + h2 * P2, r2[4] = n3 * M2 + a2 * T2 + o2 * B2 + h2 * R2, r2[8] = n3 * S2 + a2 * z2 + o2 * k2 + h2 * N2, r2[12] = n3 * _2 + a2 * C2 + o2 * O2 + h2 * V2, r2[1] = l2 * w2 + c2 * A2 + u2 * I2 + d2 * P2, r2[5] = l2 * M2 + c2 * T2 + u2 * B2 + d2 * R2, r2[9] = l2 * S2 + c2 * z2 + u2 * k2 + d2 * N2, r2[13] = l2 * _2 + c2 * C2 + u2 * O2 + d2 * V2, r2[2] = p2 * w2 + m2 * A2 + y2 * I2 + g2 * P2, r2[6] = p2 * M2 + m2 * T2 + y2 * B2 + g2 * R2, r2[10] = p2 * S2 + m2 * z2 + y2 * k2 + g2 * N2, r2[14] = p2 * _2 + m2 * C2 + y2 * O2 + g2 * V2, r2[3] = f2 * w2 + x2 * A2 + b2 * I2 + v2 * P2, r2[7] = f2 * M2 + x2 * T2 + b2 * B2 + v2 * R2, r2[11] = f2 * S2 + x2 * z2 + b2 * k2 + v2 * N2, r2[15] = f2 * _2 + x2 * C2 + b2 * O2 + v2 * V2, this;
+      const i2 = t2.elements, s2 = e2.elements, r2 = this.elements, n3 = i2[0], a2 = i2[4], o2 = i2[8], h2 = i2[12], l2 = i2[1], c2 = i2[5], u2 = i2[9], d2 = i2[13], p2 = i2[2], m2 = i2[6], y2 = i2[10], g2 = i2[14], f2 = i2[3], x2 = i2[7], b2 = i2[11], v2 = i2[15], w2 = s2[0], M2 = s2[4], S2 = s2[8], _2 = s2[12], A3 = s2[1], T2 = s2[5], z2 = s2[9], C2 = s2[13], I2 = s2[2], B3 = s2[6], k2 = s2[10], O2 = s2[14], P2 = s2[3], R2 = s2[7], N2 = s2[11], V2 = s2[15];
+      return r2[0] = n3 * w2 + a2 * A3 + o2 * I2 + h2 * P2, r2[4] = n3 * M2 + a2 * T2 + o2 * B3 + h2 * R2, r2[8] = n3 * S2 + a2 * z2 + o2 * k2 + h2 * N2, r2[12] = n3 * _2 + a2 * C2 + o2 * O2 + h2 * V2, r2[1] = l2 * w2 + c2 * A3 + u2 * I2 + d2 * P2, r2[5] = l2 * M2 + c2 * T2 + u2 * B3 + d2 * R2, r2[9] = l2 * S2 + c2 * z2 + u2 * k2 + d2 * N2, r2[13] = l2 * _2 + c2 * C2 + u2 * O2 + d2 * V2, r2[2] = p2 * w2 + m2 * A3 + y2 * I2 + g2 * P2, r2[6] = p2 * M2 + m2 * T2 + y2 * B3 + g2 * R2, r2[10] = p2 * S2 + m2 * z2 + y2 * k2 + g2 * N2, r2[14] = p2 * _2 + m2 * C2 + y2 * O2 + g2 * V2, r2[3] = f2 * w2 + x2 * A3 + b2 * I2 + v2 * P2, r2[7] = f2 * M2 + x2 * T2 + b2 * B3 + v2 * R2, r2[11] = f2 * S2 + x2 * z2 + b2 * k2 + v2 * N2, r2[15] = f2 * _2 + x2 * C2 + b2 * O2 + v2 * V2, this;
     }
     multiplyScalar(t2) {
       const e2 = this.elements;
@@ -2240,10 +2240,10 @@ var EvioSim = (() => {
       return t2.isVector3 ? (s2[12] = t2.x, s2[13] = t2.y, s2[14] = t2.z) : (s2[12] = t2, s2[13] = e2, s2[14] = i2), this;
     }
     invert() {
-      const t2 = this.elements, e2 = t2[0], i2 = t2[1], s2 = t2[2], r2 = t2[3], n3 = t2[4], a2 = t2[5], o2 = t2[6], h2 = t2[7], l2 = t2[8], c2 = t2[9], u2 = t2[10], d2 = t2[11], p2 = t2[12], m2 = t2[13], y2 = t2[14], g2 = t2[15], f2 = e2 * a2 - i2 * n3, x2 = e2 * o2 - s2 * n3, b2 = e2 * h2 - r2 * n3, v2 = i2 * o2 - s2 * a2, w2 = i2 * h2 - r2 * a2, M2 = s2 * h2 - r2 * o2, S2 = l2 * m2 - c2 * p2, _2 = l2 * y2 - u2 * p2, A2 = l2 * g2 - d2 * p2, T2 = c2 * y2 - u2 * m2, z2 = c2 * g2 - d2 * m2, C2 = u2 * g2 - d2 * y2, I2 = f2 * C2 - x2 * z2 + b2 * T2 + v2 * A2 - w2 * _2 + M2 * S2;
+      const t2 = this.elements, e2 = t2[0], i2 = t2[1], s2 = t2[2], r2 = t2[3], n3 = t2[4], a2 = t2[5], o2 = t2[6], h2 = t2[7], l2 = t2[8], c2 = t2[9], u2 = t2[10], d2 = t2[11], p2 = t2[12], m2 = t2[13], y2 = t2[14], g2 = t2[15], f2 = e2 * a2 - i2 * n3, x2 = e2 * o2 - s2 * n3, b2 = e2 * h2 - r2 * n3, v2 = i2 * o2 - s2 * a2, w2 = i2 * h2 - r2 * a2, M2 = s2 * h2 - r2 * o2, S2 = l2 * m2 - c2 * p2, _2 = l2 * y2 - u2 * p2, A3 = l2 * g2 - d2 * p2, T2 = c2 * y2 - u2 * m2, z2 = c2 * g2 - d2 * m2, C2 = u2 * g2 - d2 * y2, I2 = f2 * C2 - x2 * z2 + b2 * T2 + v2 * A3 - w2 * _2 + M2 * S2;
       if (0 === I2) return this.set(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-      const B2 = 1 / I2;
-      return t2[0] = (a2 * C2 - o2 * z2 + h2 * T2) * B2, t2[1] = (s2 * z2 - i2 * C2 - r2 * T2) * B2, t2[2] = (m2 * M2 - y2 * w2 + g2 * v2) * B2, t2[3] = (u2 * w2 - c2 * M2 - d2 * v2) * B2, t2[4] = (o2 * A2 - n3 * C2 - h2 * _2) * B2, t2[5] = (e2 * C2 - s2 * A2 + r2 * _2) * B2, t2[6] = (y2 * b2 - p2 * M2 - g2 * x2) * B2, t2[7] = (l2 * M2 - u2 * b2 + d2 * x2) * B2, t2[8] = (n3 * z2 - a2 * A2 + h2 * S2) * B2, t2[9] = (i2 * A2 - e2 * z2 - r2 * S2) * B2, t2[10] = (p2 * w2 - m2 * b2 + g2 * f2) * B2, t2[11] = (c2 * b2 - l2 * w2 - d2 * f2) * B2, t2[12] = (a2 * _2 - n3 * T2 - o2 * S2) * B2, t2[13] = (e2 * T2 - i2 * _2 + s2 * S2) * B2, t2[14] = (m2 * x2 - p2 * v2 - y2 * f2) * B2, t2[15] = (l2 * v2 - c2 * x2 + u2 * f2) * B2, this;
+      const B3 = 1 / I2;
+      return t2[0] = (a2 * C2 - o2 * z2 + h2 * T2) * B3, t2[1] = (s2 * z2 - i2 * C2 - r2 * T2) * B3, t2[2] = (m2 * M2 - y2 * w2 + g2 * v2) * B3, t2[3] = (u2 * w2 - c2 * M2 - d2 * v2) * B3, t2[4] = (o2 * A3 - n3 * C2 - h2 * _2) * B3, t2[5] = (e2 * C2 - s2 * A3 + r2 * _2) * B3, t2[6] = (y2 * b2 - p2 * M2 - g2 * x2) * B3, t2[7] = (l2 * M2 - u2 * b2 + d2 * x2) * B3, t2[8] = (n3 * z2 - a2 * A3 + h2 * S2) * B3, t2[9] = (i2 * A3 - e2 * z2 - r2 * S2) * B3, t2[10] = (p2 * w2 - m2 * b2 + g2 * f2) * B3, t2[11] = (c2 * b2 - l2 * w2 - d2 * f2) * B3, t2[12] = (a2 * _2 - n3 * T2 - o2 * S2) * B3, t2[13] = (e2 * T2 - i2 * _2 + s2 * S2) * B3, t2[14] = (m2 * x2 - p2 * v2 - y2 * f2) * B3, t2[15] = (l2 * v2 - c2 * x2 + u2 * f2) * B3, this;
     }
     scale(t2) {
       const e2 = this.elements, i2 = t2.x, s2 = t2.y, r2 = t2.z;
@@ -5450,20 +5450,20 @@ var EvioSim = (() => {
       let u2 = 0, d2 = 0;
       function p2(t3, e3, i3, s3, r3, n4, p3, m2, y2, g2, f2) {
         const x2 = n4 / y2, b2 = p3 / g2, v2 = n4 / 2, w2 = p3 / 2, M2 = m2 / 2, S2 = y2 + 1, _2 = g2 + 1;
-        let A2 = 0, T2 = 0;
+        let A3 = 0, T2 = 0;
         const z2 = new Ts();
         for (let n5 = 0; n5 < _2; n5++) {
           const a3 = n5 * b2 - w2;
           for (let o3 = 0; o3 < S2; o3++) {
             const u3 = o3 * x2 - v2;
-            z2[t3] = u3 * s3, z2[e3] = a3 * r3, z2[i3] = M2, h2.push(z2.x, z2.y, z2.z), z2[t3] = 0, z2[e3] = 0, z2[i3] = m2 > 0 ? 1 : -1, l2.push(z2.x, z2.y, z2.z), c2.push(o3 / y2), c2.push(1 - n5 / g2), A2 += 1;
+            z2[t3] = u3 * s3, z2[e3] = a3 * r3, z2[i3] = M2, h2.push(z2.x, z2.y, z2.z), z2[t3] = 0, z2[e3] = 0, z2[i3] = m2 > 0 ? 1 : -1, l2.push(z2.x, z2.y, z2.z), c2.push(o3 / y2), c2.push(1 - n5 / g2), A3 += 1;
           }
         }
         for (let t4 = 0; t4 < g2; t4++) for (let e4 = 0; e4 < y2; e4++) {
           const i4 = u2 + e4 + S2 * t4, s4 = u2 + e4 + S2 * (t4 + 1), r4 = u2 + (e4 + 1) + S2 * (t4 + 1), n5 = u2 + (e4 + 1) + S2 * t4;
           o2.push(i4, s4, n5), o2.push(s4, r4, n5), T2 += 6;
         }
-        a2.addGroup(d2, T2, f2), d2 += T2, u2 += A2;
+        a2.addGroup(d2, T2, f2), d2 += T2, u2 += A3;
       }
       p2("z", "y", "x", -1, -1, i2, e2, t2, n3, r2, 0), p2("z", "y", "x", 1, -1, i2, e2, -t2, n3, r2, 1), p2("x", "z", "y", 1, 1, t2, i2, e2, s2, n3, 2), p2("x", "z", "y", 1, -1, t2, i2, -e2, s2, n3, 3), p2("x", "y", "z", 1, -1, t2, e2, i2, s2, r2, 4), p2("x", "y", "z", -1, -1, t2, e2, -i2, s2, r2, 5), this.setIndex(o2), this.setAttribute("position", new kn(h2, 3)), this.setAttribute("normal", new kn(l2, 3)), this.setAttribute("uv", new kn(c2, 2));
     }
@@ -6579,7 +6579,7 @@ var EvioSim = (() => {
             Al.isClockWise(e4) && (_2[t4] = e4.reverse());
           }
         }
-        function A2(t4) {
+        function A3(t4) {
           const e3 = 1e-10 * 1e-10;
           let i3 = t4[0];
           for (let s3 = 1; s3 <= t4.length; s3++) {
@@ -6587,7 +6587,7 @@ var EvioSim = (() => {
             h3 <= e3 * l3 * l3 ? (t4.splice(r3, 1), s3--) : i3 = n5;
           }
         }
-        A2(S2), _2.forEach(A2);
+        A3(S2), _2.forEach(A3);
         const T2 = _2.length, z2 = S2;
         for (let t4 = 0; t4 < T2; t4++) {
           const e3 = _2[t4];
@@ -6597,7 +6597,7 @@ var EvioSim = (() => {
           return e3 || os("ExtrudeGeometry: vec does not exist"), t4.clone().addScaledVector(e3, i3);
         }
         const I2 = S2.length;
-        function B2(t4, e3, i3) {
+        function B3(t4, e3, i3) {
           let s3, r3, n5;
           const a3 = t4.x - e3.x, o3 = t4.y - e3.y, h3 = i3.x - t4.x, l3 = i3.y - t4.y, c3 = a3 * a3 + o3 * o3, u3 = a3 * l3 - o3 * h3;
           if (Math.abs(u3) > Number.EPSILON) {
@@ -6613,13 +6613,13 @@ var EvioSim = (() => {
           return new _s(s3 / n5, r3 / n5);
         }
         const k2 = [];
-        for (let t4 = 0, e3 = z2.length, i3 = e3 - 1, s3 = t4 + 1; t4 < e3; t4++, i3++, s3++) i3 === e3 && (i3 = 0), s3 === e3 && (s3 = 0), k2[t4] = B2(z2[t4], z2[i3], z2[s3]);
+        for (let t4 = 0, e3 = z2.length, i3 = e3 - 1, s3 = t4 + 1; t4 < e3; t4++, i3++, s3++) i3 === e3 && (i3 = 0), s3 === e3 && (s3 = 0), k2[t4] = B3(z2[t4], z2[i3], z2[s3]);
         const O2 = [];
         let P2, R2, N2 = k2.concat();
         for (let t4 = 0, e3 = T2; t4 < e3; t4++) {
           const e4 = _2[t4];
           P2 = [];
-          for (let t5 = 0, i3 = e4.length, s3 = i3 - 1, r3 = t5 + 1; t5 < i3; t5++, s3++, r3++) s3 === i3 && (s3 = 0), r3 === i3 && (r3 = 0), P2[t5] = B2(e4[t5], e4[s3], e4[r3]);
+          for (let t5 = 0, i3 = e4.length, s3 = i3 - 1, r3 = t5 + 1; t5 < i3; t5++, s3++, r3++) s3 === i3 && (s3 = 0), r3 === i3 && (r3 = 0), P2[t5] = B3(e4[t5], e4[s3], e4[r3]);
           O2.push(P2), N2 = N2.concat(P2);
         }
         if (0 === p2) R2 = Al.triangulateShape(z2, _2);
@@ -7524,16 +7524,16 @@ var EvioSim = (() => {
       const d2 = 2 * a2, p2 = t2 - 1;
       for (let l3 = 0; l3 !== a2; ++l3) {
         const a3 = n3[h2 + l3], m2 = n3[o2 + l3], y2 = p2 * d2 + 2 * l3, g2 = u2[y2], f2 = u2[y2 + 1], x2 = t2 * d2 + 2 * l3, b2 = c2[x2], v2 = c2[x2 + 1];
-        let w2, M2, S2, _2, A2, T2 = (i2 - e2) / (s2 - e2);
+        let w2, M2, S2, _2, A3, T2 = (i2 - e2) / (s2 - e2);
         for (let t3 = 0; t3 < 8; t3++) {
-          w2 = T2 * T2, M2 = w2 * T2, S2 = 1 - T2, _2 = S2 * S2, A2 = _2 * S2;
-          const t4 = A2 * e2 + 3 * _2 * T2 * g2 + 3 * S2 * w2 * b2 + M2 * s2 - i2;
+          w2 = T2 * T2, M2 = w2 * T2, S2 = 1 - T2, _2 = S2 * S2, A3 = _2 * S2;
+          const t4 = A3 * e2 + 3 * _2 * T2 * g2 + 3 * S2 * w2 * b2 + M2 * s2 - i2;
           if (Math.abs(t4) < 1e-10) break;
           const r3 = 3 * _2 * (g2 - e2) + 6 * S2 * T2 * (b2 - g2) + 3 * w2 * (s2 - b2);
           if (Math.abs(r3) < 1e-10) break;
           T2 -= t4 / r3, T2 = Math.max(0, Math.min(1, T2));
         }
-        r2[l3] = A2 * a3 + 3 * _2 * T2 * f2 + 3 * S2 * w2 * v2 + M2 * m2;
+        r2[l3] = A3 * a3 + 3 * _2 * T2 * f2 + 3 * S2 * w2 * v2 + M2 * m2;
       }
       return r2;
     }
@@ -11129,7 +11129,7 @@ var EvioSim = (() => {
   var zn2 = new Is();
   function kn2(e2, t2, i2, r2, u2, g2) {
     const v2 = new Pr(0);
-    let E2, S2, T2 = true === u2 ? 0 : 1, M2 = null, x2 = 0, A2 = null;
+    let E2, S2, T2 = true === u2 ? 0 : 1, M2 = null, x2 = 0, A3 = null;
     function R2(e3) {
       let n3 = true === e3.isScene ? e3.background : null;
       if (n3 && n3.isTexture) {
@@ -11161,9 +11161,9 @@ var EvioSim = (() => {
         this.matrixWorld.copyPosition(n4.matrixWorld);
       }, Object.defineProperty(S2.material, "envMap", { get: function() {
         return this.uniforms.envMap.value;
-      } }), r2.update(S2)), S2.material.uniforms.envMap.value = i3, S2.material.uniforms.backgroundBlurriness.value = n3.backgroundBlurriness, S2.material.uniforms.backgroundIntensity.value = n3.backgroundIntensity, S2.material.uniforms.backgroundRotation.value.setFromMatrix4(Wn2.makeRotationFromEuler(n3.backgroundRotation)).transpose(), i3.isCubeTexture && false === i3.isRenderTargetTexture && S2.material.uniforms.backgroundRotation.value.premultiply(zn2), S2.material.toneMapped = Rs.getTransfer(i3.colorSpace) !== ri, M2 === i3 && x2 === i3.version && A2 === e2.toneMapping || (S2.material.needsUpdate = true, M2 = i3, x2 = i3.version, A2 = e2.toneMapping), S2.layers.enableAll(), t3.unshift(S2, S2.geometry, S2.material, 0, 0, null)) : i3 && i3.isTexture && (void 0 === E2 && (E2 = new Ra(new Pl(2, 2), new Gl({ name: "BackgroundMaterial", uniforms: Jl(Hn2.background.uniforms), vertexShader: Hn2.background.vertexShader, fragmentShader: Hn2.background.fragmentShader, side: u, depthTest: false, depthWrite: false, fog: false, allowOverride: false })), E2.geometry.deleteAttribute("normal"), Object.defineProperty(E2.material, "map", { get: function() {
+      } }), r2.update(S2)), S2.material.uniforms.envMap.value = i3, S2.material.uniforms.backgroundBlurriness.value = n3.backgroundBlurriness, S2.material.uniforms.backgroundIntensity.value = n3.backgroundIntensity, S2.material.uniforms.backgroundRotation.value.setFromMatrix4(Wn2.makeRotationFromEuler(n3.backgroundRotation)).transpose(), i3.isCubeTexture && false === i3.isRenderTargetTexture && S2.material.uniforms.backgroundRotation.value.premultiply(zn2), S2.material.toneMapped = Rs.getTransfer(i3.colorSpace) !== ri, M2 === i3 && x2 === i3.version && A3 === e2.toneMapping || (S2.material.needsUpdate = true, M2 = i3, x2 = i3.version, A3 = e2.toneMapping), S2.layers.enableAll(), t3.unshift(S2, S2.geometry, S2.material, 0, 0, null)) : i3 && i3.isTexture && (void 0 === E2 && (E2 = new Ra(new Pl(2, 2), new Gl({ name: "BackgroundMaterial", uniforms: Jl(Hn2.background.uniforms), vertexShader: Hn2.background.vertexShader, fragmentShader: Hn2.background.fragmentShader, side: u, depthTest: false, depthWrite: false, fog: false, allowOverride: false })), E2.geometry.deleteAttribute("normal"), Object.defineProperty(E2.material, "map", { get: function() {
         return this.uniforms.t2D.value;
-      } }), r2.update(E2)), E2.material.uniforms.t2D.value = i3, E2.material.uniforms.backgroundIntensity.value = n3.backgroundIntensity, E2.material.toneMapped = Rs.getTransfer(i3.colorSpace) !== ri, true === i3.matrixAutoUpdate && i3.updateMatrix(), E2.material.uniforms.uvTransform.value.copy(i3.matrix), M2 === i3 && x2 === i3.version && A2 === e2.toneMapping || (E2.material.needsUpdate = true, M2 = i3, x2 = i3.version, A2 = e2.toneMapping), E2.layers.enableAll(), t3.unshift(E2, E2.geometry, E2.material, 0, 0, null));
+      } }), r2.update(E2)), E2.material.uniforms.t2D.value = i3, E2.material.uniforms.backgroundIntensity.value = n3.backgroundIntensity, E2.material.toneMapped = Rs.getTransfer(i3.colorSpace) !== ri, true === i3.matrixAutoUpdate && i3.updateMatrix(), E2.material.uniforms.uvTransform.value.copy(i3.matrix), M2 === i3 && x2 === i3.version && A3 === e2.toneMapping || (E2.material.needsUpdate = true, M2 = i3, x2 = i3.version, A3 = e2.toneMapping), E2.layers.enableAll(), t3.unshift(E2, E2.geometry, E2.material, 0, 0, null));
     }, dispose: function() {
       void 0 !== S2 && (S2.geometry.dispose(), S2.material.dispose(), S2 = void 0), void 0 !== E2 && (E2.geometry.dispose(), E2.material.dispose(), E2 = void 0);
     } };
@@ -11796,7 +11796,7 @@ var EvioSim = (() => {
       let f2 = r2.get(s2);
       if (void 0 === f2 || f2.count !== u2) {
         let b2 = function() {
-          A2.dispose(), r2.delete(s2), s2.removeEventListener("dispose", b2);
+          A3.dispose(), r2.delete(s2), s2.removeEventListener("dispose", b2);
         };
         void 0 !== f2 && f2.texture.dispose();
         const p2 = void 0 !== s2.morphAttributes.position, m2 = void 0 !== s2.morphAttributes.normal, h2 = void 0 !== s2.morphAttributes.color, _2 = s2.morphAttributes.position || [], g2 = s2.morphAttributes.normal || [], v2 = s2.morphAttributes.color || [];
@@ -11804,8 +11804,8 @@ var EvioSim = (() => {
         true === p2 && (E2 = 1), true === m2 && (E2 = 2), true === h2 && (E2 = 3);
         let S2 = s2.attributes.position.count * E2, M2 = 1;
         S2 > n3.maxTextureSize && (M2 = Math.ceil(S2 / n3.maxTextureSize), S2 = n3.maxTextureSize);
-        const x2 = new Float32Array(S2 * M2 * 4 * u2), A2 = new Hs(x2, S2, M2, u2);
-        A2.type = Pt, A2.needsUpdate = true;
+        const x2 = new Float32Array(S2 * M2 * 4 * u2), A3 = new Hs(x2, S2, M2, u2);
+        A3.type = Pt, A3.needsUpdate = true;
         const R2 = 4 * E2;
         for (let C2 = 0; C2 < u2; C2++) {
           const P2 = _2[C2], L2 = g2[C2], U2 = v2[C2], D2 = S2 * M2 * 4 * C2;
@@ -11814,7 +11814,7 @@ var EvioSim = (() => {
             true === p2 && (a2.fromBufferAttribute(P2, w2), x2[D2 + I2 + 0] = a2.x, x2[D2 + I2 + 1] = a2.y, x2[D2 + I2 + 2] = a2.z, x2[D2 + I2 + 3] = 0), true === m2 && (a2.fromBufferAttribute(L2, w2), x2[D2 + I2 + 4] = a2.x, x2[D2 + I2 + 5] = a2.y, x2[D2 + I2 + 6] = a2.z, x2[D2 + I2 + 7] = 0), true === h2 && (a2.fromBufferAttribute(U2, w2), x2[D2 + I2 + 8] = a2.x, x2[D2 + I2 + 9] = a2.y, x2[D2 + I2 + 10] = a2.z, x2[D2 + I2 + 11] = 4 === U2.itemSize ? a2.w : 1);
           }
         }
-        f2 = { count: u2, texture: A2, size: new _s(S2, M2) }, r2.set(s2, f2), s2.addEventListener("dispose", b2);
+        f2 = { count: u2, texture: A3, size: new _s(S2, M2) }, r2.set(s2, f2), s2.addEventListener("dispose", b2);
       }
       if (true === o2.isInstancedMesh && null !== o2.morphTexture) l2.getUniforms().setValue(e2, "morphTexture", o2.morphTexture, i2);
       else {
@@ -12459,7 +12459,7 @@ var EvioSim = (() => {
     let _2, g2, E2 = n3.glslVersion ? "#version " + n3.glslVersion + "\n" : "";
     n3.isRawShaderMaterial ? (_2 = ["#define SHADER_TYPE " + n3.shaderType, "#define SHADER_NAME " + n3.shaderName, m2].filter(Nr2).join("\n"), _2.length > 0 && (_2 += "\n"), g2 = ["#define SHADER_TYPE " + n3.shaderType, "#define SHADER_NAME " + n3.shaderName, m2].filter(Nr2).join("\n"), g2.length > 0 && (g2 += "\n")) : (_2 = [kr2(n3), "#define SHADER_TYPE " + n3.shaderType, "#define SHADER_NAME " + n3.shaderName, m2, n3.extensionClipCullDistance ? "#define USE_CLIP_DISTANCE" : "", n3.batching ? "#define USE_BATCHING" : "", n3.batchingColor ? "#define USE_BATCHING_COLOR" : "", n3.instancing ? "#define USE_INSTANCING" : "", n3.instancingColor ? "#define USE_INSTANCING_COLOR" : "", n3.instancingMorph ? "#define USE_INSTANCING_MORPH" : "", n3.useFog && n3.fog ? "#define USE_FOG" : "", n3.useFog && n3.fogExp2 ? "#define FOG_EXP2" : "", n3.map ? "#define USE_MAP" : "", n3.envMap ? "#define USE_ENVMAP" : "", n3.envMap ? "#define " + d2 : "", n3.lightMap ? "#define USE_LIGHTMAP" : "", n3.aoMap ? "#define USE_AOMAP" : "", n3.bumpMap ? "#define USE_BUMPMAP" : "", n3.normalMap ? "#define USE_NORMALMAP" : "", n3.normalMapObjectSpace ? "#define USE_NORMALMAP_OBJECTSPACE" : "", n3.normalMapTangentSpace ? "#define USE_NORMALMAP_TANGENTSPACE" : "", n3.displacementMap ? "#define USE_DISPLACEMENTMAP" : "", n3.emissiveMap ? "#define USE_EMISSIVEMAP" : "", n3.anisotropy ? "#define USE_ANISOTROPY" : "", n3.anisotropyMap ? "#define USE_ANISOTROPYMAP" : "", n3.clearcoatMap ? "#define USE_CLEARCOATMAP" : "", n3.clearcoatRoughnessMap ? "#define USE_CLEARCOAT_ROUGHNESSMAP" : "", n3.clearcoatNormalMap ? "#define USE_CLEARCOAT_NORMALMAP" : "", n3.iridescenceMap ? "#define USE_IRIDESCENCEMAP" : "", n3.iridescenceThicknessMap ? "#define USE_IRIDESCENCE_THICKNESSMAP" : "", n3.specularMap ? "#define USE_SPECULARMAP" : "", n3.specularColorMap ? "#define USE_SPECULAR_COLORMAP" : "", n3.specularIntensityMap ? "#define USE_SPECULAR_INTENSITYMAP" : "", n3.roughnessMap ? "#define USE_ROUGHNESSMAP" : "", n3.metalnessMap ? "#define USE_METALNESSMAP" : "", n3.alphaMap ? "#define USE_ALPHAMAP" : "", n3.alphaHash ? "#define USE_ALPHAHASH" : "", n3.transmission ? "#define USE_TRANSMISSION" : "", n3.transmissionMap ? "#define USE_TRANSMISSIONMAP" : "", n3.thicknessMap ? "#define USE_THICKNESSMAP" : "", n3.sheenColorMap ? "#define USE_SHEEN_COLORMAP" : "", n3.sheenRoughnessMap ? "#define USE_SHEEN_ROUGHNESSMAP" : "", n3.mapUv ? "#define MAP_UV " + n3.mapUv : "", n3.alphaMapUv ? "#define ALPHAMAP_UV " + n3.alphaMapUv : "", n3.lightMapUv ? "#define LIGHTMAP_UV " + n3.lightMapUv : "", n3.aoMapUv ? "#define AOMAP_UV " + n3.aoMapUv : "", n3.emissiveMapUv ? "#define EMISSIVEMAP_UV " + n3.emissiveMapUv : "", n3.bumpMapUv ? "#define BUMPMAP_UV " + n3.bumpMapUv : "", n3.normalMapUv ? "#define NORMALMAP_UV " + n3.normalMapUv : "", n3.displacementMapUv ? "#define DISPLACEMENTMAP_UV " + n3.displacementMapUv : "", n3.metalnessMapUv ? "#define METALNESSMAP_UV " + n3.metalnessMapUv : "", n3.roughnessMapUv ? "#define ROUGHNESSMAP_UV " + n3.roughnessMapUv : "", n3.anisotropyMapUv ? "#define ANISOTROPYMAP_UV " + n3.anisotropyMapUv : "", n3.clearcoatMapUv ? "#define CLEARCOATMAP_UV " + n3.clearcoatMapUv : "", n3.clearcoatNormalMapUv ? "#define CLEARCOAT_NORMALMAP_UV " + n3.clearcoatNormalMapUv : "", n3.clearcoatRoughnessMapUv ? "#define CLEARCOAT_ROUGHNESSMAP_UV " + n3.clearcoatRoughnessMapUv : "", n3.iridescenceMapUv ? "#define IRIDESCENCEMAP_UV " + n3.iridescenceMapUv : "", n3.iridescenceThicknessMapUv ? "#define IRIDESCENCE_THICKNESSMAP_UV " + n3.iridescenceThicknessMapUv : "", n3.sheenColorMapUv ? "#define SHEEN_COLORMAP_UV " + n3.sheenColorMapUv : "", n3.sheenRoughnessMapUv ? "#define SHEEN_ROUGHNESSMAP_UV " + n3.sheenRoughnessMapUv : "", n3.specularMapUv ? "#define SPECULARMAP_UV " + n3.specularMapUv : "", n3.specularColorMapUv ? "#define SPECULAR_COLORMAP_UV " + n3.specularColorMapUv : "", n3.specularIntensityMapUv ? "#define SPECULAR_INTENSITYMAP_UV " + n3.specularIntensityMapUv : "", n3.transmissionMapUv ? "#define TRANSMISSIONMAP_UV " + n3.transmissionMapUv : "", n3.thicknessMapUv ? "#define THICKNESSMAP_UV " + n3.thicknessMapUv : "", n3.vertexTangents && false === n3.flatShading ? "#define USE_TANGENT" : "", n3.vertexNormals ? "#define HAS_NORMAL" : "", n3.vertexColors ? "#define USE_COLOR" : "", n3.vertexAlphas ? "#define USE_COLOR_ALPHA" : "", n3.vertexUv1s ? "#define USE_UV1" : "", n3.vertexUv2s ? "#define USE_UV2" : "", n3.vertexUv3s ? "#define USE_UV3" : "", n3.pointsUvs ? "#define USE_POINTS_UV" : "", n3.flatShading ? "#define FLAT_SHADED" : "", n3.skinning ? "#define USE_SKINNING" : "", n3.morphTargets ? "#define USE_MORPHTARGETS" : "", n3.morphNormals && false === n3.flatShading ? "#define USE_MORPHNORMALS" : "", n3.morphColors ? "#define USE_MORPHCOLORS" : "", n3.morphTargetsCount > 0 ? "#define MORPHTARGETS_TEXTURE_STRIDE " + n3.morphTextureStride : "", n3.morphTargetsCount > 0 ? "#define MORPHTARGETS_COUNT " + n3.morphTargetsCount : "", n3.doubleSided ? "#define DOUBLE_SIDED" : "", n3.flipSided ? "#define FLIP_SIDED" : "", n3.shadowMapEnabled ? "#define USE_SHADOWMAP" : "", n3.shadowMapEnabled ? "#define " + l2 : "", n3.sizeAttenuation ? "#define USE_SIZEATTENUATION" : "", n3.numLightProbes > 0 ? "#define USE_LIGHT_PROBES" : "", n3.logarithmicDepthBuffer ? "#define USE_LOGARITHMIC_DEPTH_BUFFER" : "", n3.reversedDepthBuffer ? "#define USE_REVERSED_DEPTH_BUFFER" : "", "uniform mat4 modelMatrix;", "uniform mat4 modelViewMatrix;", "uniform mat4 projectionMatrix;", "uniform mat4 viewMatrix;", "uniform mat3 normalMatrix;", "uniform vec3 cameraPosition;", "uniform bool isOrthographic;", "#ifdef USE_INSTANCING", "	attribute mat4 instanceMatrix;", "#endif", "#ifdef USE_INSTANCING_COLOR", "	attribute vec3 instanceColor;", "#endif", "#ifdef USE_INSTANCING_MORPH", "	uniform sampler2D morphTexture;", "#endif", "attribute vec3 position;", "attribute vec3 normal;", "attribute vec2 uv;", "#ifdef USE_UV1", "	attribute vec2 uv1;", "#endif", "#ifdef USE_UV2", "	attribute vec2 uv2;", "#endif", "#ifdef USE_UV3", "	attribute vec2 uv3;", "#endif", "#ifdef USE_TANGENT", "	attribute vec4 tangent;", "#endif", "#if defined( USE_COLOR_ALPHA )", "	attribute vec4 color;", "#elif defined( USE_COLOR )", "	attribute vec3 color;", "#endif", "#ifdef USE_SKINNING", "	attribute vec4 skinIndex;", "	attribute vec4 skinWeight;", "#endif", "\n"].filter(Nr2).join("\n"), g2 = [kr2(n3), "#define SHADER_TYPE " + n3.shaderType, "#define SHADER_NAME " + n3.shaderName, m2, n3.useFog && n3.fog ? "#define USE_FOG" : "", n3.useFog && n3.fogExp2 ? "#define FOG_EXP2" : "", n3.alphaToCoverage ? "#define ALPHA_TO_COVERAGE" : "", n3.map ? "#define USE_MAP" : "", n3.matcap ? "#define USE_MATCAP" : "", n3.envMap ? "#define USE_ENVMAP" : "", n3.envMap ? "#define " + c2 : "", n3.envMap ? "#define " + d2 : "", n3.envMap ? "#define " + u2 : "", f2 ? "#define CUBEUV_TEXEL_WIDTH " + f2.texelWidth : "", f2 ? "#define CUBEUV_TEXEL_HEIGHT " + f2.texelHeight : "", f2 ? "#define CUBEUV_MAX_MIP " + f2.maxMip + ".0" : "", n3.lightMap ? "#define USE_LIGHTMAP" : "", n3.aoMap ? "#define USE_AOMAP" : "", n3.bumpMap ? "#define USE_BUMPMAP" : "", n3.normalMap ? "#define USE_NORMALMAP" : "", n3.normalMapObjectSpace ? "#define USE_NORMALMAP_OBJECTSPACE" : "", n3.normalMapTangentSpace ? "#define USE_NORMALMAP_TANGENTSPACE" : "", n3.packedNormalMap ? "#define USE_PACKED_NORMALMAP" : "", n3.emissiveMap ? "#define USE_EMISSIVEMAP" : "", n3.anisotropy ? "#define USE_ANISOTROPY" : "", n3.anisotropyMap ? "#define USE_ANISOTROPYMAP" : "", n3.clearcoat ? "#define USE_CLEARCOAT" : "", n3.clearcoatMap ? "#define USE_CLEARCOATMAP" : "", n3.clearcoatRoughnessMap ? "#define USE_CLEARCOAT_ROUGHNESSMAP" : "", n3.clearcoatNormalMap ? "#define USE_CLEARCOAT_NORMALMAP" : "", n3.dispersion ? "#define USE_DISPERSION" : "", n3.iridescence ? "#define USE_IRIDESCENCE" : "", n3.iridescenceMap ? "#define USE_IRIDESCENCEMAP" : "", n3.iridescenceThicknessMap ? "#define USE_IRIDESCENCE_THICKNESSMAP" : "", n3.specularMap ? "#define USE_SPECULARMAP" : "", n3.specularColorMap ? "#define USE_SPECULAR_COLORMAP" : "", n3.specularIntensityMap ? "#define USE_SPECULAR_INTENSITYMAP" : "", n3.roughnessMap ? "#define USE_ROUGHNESSMAP" : "", n3.metalnessMap ? "#define USE_METALNESSMAP" : "", n3.alphaMap ? "#define USE_ALPHAMAP" : "", n3.alphaTest ? "#define USE_ALPHATEST" : "", n3.alphaHash ? "#define USE_ALPHAHASH" : "", n3.sheen ? "#define USE_SHEEN" : "", n3.sheenColorMap ? "#define USE_SHEEN_COLORMAP" : "", n3.sheenRoughnessMap ? "#define USE_SHEEN_ROUGHNESSMAP" : "", n3.transmission ? "#define USE_TRANSMISSION" : "", n3.transmissionMap ? "#define USE_TRANSMISSIONMAP" : "", n3.thicknessMap ? "#define USE_THICKNESSMAP" : "", n3.vertexTangents && false === n3.flatShading ? "#define USE_TANGENT" : "", n3.vertexColors || n3.instancingColor ? "#define USE_COLOR" : "", n3.vertexAlphas || n3.batchingColor ? "#define USE_COLOR_ALPHA" : "", n3.vertexUv1s ? "#define USE_UV1" : "", n3.vertexUv2s ? "#define USE_UV2" : "", n3.vertexUv3s ? "#define USE_UV3" : "", n3.pointsUvs ? "#define USE_POINTS_UV" : "", n3.gradientMap ? "#define USE_GRADIENTMAP" : "", n3.flatShading ? "#define FLAT_SHADED" : "", n3.doubleSided ? "#define DOUBLE_SIDED" : "", n3.flipSided ? "#define FLIP_SIDED" : "", n3.shadowMapEnabled ? "#define USE_SHADOWMAP" : "", n3.shadowMapEnabled ? "#define " + l2 : "", n3.premultipliedAlpha ? "#define PREMULTIPLIED_ALPHA" : "", n3.numLightProbes > 0 ? "#define USE_LIGHT_PROBES" : "", n3.numLightProbeGrids > 0 ? "#define USE_LIGHT_PROBES_GRID" : "", n3.decodeVideoTexture ? "#define DECODE_VIDEO_TEXTURE" : "", n3.decodeVideoTextureEmissive ? "#define DECODE_VIDEO_TEXTURE_EMISSIVE" : "", n3.logarithmicDepthBuffer ? "#define USE_LOGARITHMIC_DEPTH_BUFFER" : "", n3.reversedDepthBuffer ? "#define USE_REVERSED_DEPTH_BUFFER" : "", "uniform mat4 viewMatrix;", "uniform vec3 cameraPosition;", "uniform bool isOrthographic;", n3.toneMapping !== Q ? "#define TONE_MAPPING" : "", n3.toneMapping !== Q ? Bn2.tonemapping_pars_fragment : "", n3.toneMapping !== Q ? Dr2("toneMapping", n3.toneMapping) : "", n3.dithering ? "#define DITHERING" : "", n3.opaque ? "#define OPAQUE" : "", Bn2.colorspace_pars_fragment, Lr2("linearToOutputTexel", n3.outputColorSpace), Ir2(), n3.useDepthPacking ? "#define DEPTH_PACKING " + n3.depthPacking : "", "\n"].filter(Nr2).join("\n")), o2 = Br2(o2), o2 = yr2(o2, n3), o2 = Or2(o2, n3), s2 = Br2(s2), s2 = yr2(s2, n3), s2 = Or2(s2, n3), o2 = Wr2(o2), s2 = Wr2(s2), true !== n3.isRawShaderMaterial && (E2 = "#version 300 es\n", _2 = [p2, "#define attribute in", "#define varying out", "#define texture2D texture"].join("\n") + "\n" + _2, g2 = ["#define varying in", n3.glslVersion === Ui ? "" : "layout(location = 0) out highp vec4 pc_fragColor;", n3.glslVersion === Ui ? "" : "#define gl_FragColor pc_fragColor", "#define gl_FragDepthEXT gl_FragDepth", "#define texture2D texture", "#define textureCube texture", "#define texture2DProj textureProj", "#define texture2DLodEXT textureLod", "#define texture2DProjLodEXT textureProjLod", "#define textureCubeLodEXT textureLod", "#define texture2DGradEXT textureGrad", "#define texture2DProjGradEXT textureProjGrad", "#define textureCubeGradEXT textureGrad"].join("\n") + "\n" + g2);
     const S2 = E2 + _2 + o2, T2 = E2 + g2 + s2, M2 = Rr2(r2, r2.VERTEX_SHADER, S2), x2 = Rr2(r2, r2.FRAGMENT_SHADER, T2);
-    function A2(t3) {
+    function A3(t3) {
       if (e2.debug.checkShaderErrors) {
         const n4 = r2.getProgramInfoLog(h2) || "", i3 = r2.getShaderInfoLog(M2) || "", a3 = r2.getShaderInfoLog(x2) || "", o3 = n4.trim(), s3 = i3.trim(), l3 = a3.trim();
         let c3 = true, d3 = true;
@@ -12483,9 +12483,9 @@ var EvioSim = (() => {
     }
     let R2, b2;
     r2.attachShader(h2, M2), r2.attachShader(h2, x2), void 0 !== n3.index0AttributeName ? r2.bindAttribLocation(h2, 0, n3.index0AttributeName) : true === n3.morphTargets && r2.bindAttribLocation(h2, 0, "position"), r2.linkProgram(h2), this.getUniforms = function() {
-      return void 0 === R2 && A2(this), R2;
+      return void 0 === R2 && A3(this), R2;
     }, this.getAttributes = function() {
-      return void 0 === b2 && A2(this), b2;
+      return void 0 === b2 && A3(this), b2;
     };
     let C2 = false === n3.rendererExtensionParallelShaderCompile;
     return this.isReady = function() {
@@ -12541,7 +12541,7 @@ var EvioSim = (() => {
       return d2.add(e3), 0 === e3 ? "uv" : `uv${e3}`;
     }
     return { getParameters: function(r3, s3, u3, m3, S2, T2) {
-      const M2 = m3.fog, x2 = S2.geometry, A2 = r3.isMeshStandardMaterial || r3.isMeshLambertMaterial || r3.isMeshPhongMaterial ? m3.environment : null, R2 = r3.isMeshStandardMaterial || r3.isMeshLambertMaterial && !r3.envMap || r3.isMeshPhongMaterial && !r3.envMap, b2 = t2.get(r3.envMap || A2, R2), C2 = b2 && b2.mapping === pt ? b2.image.height : null, P2 = g2[r3.type];
+      const M2 = m3.fog, x2 = S2.geometry, A3 = r3.isMeshStandardMaterial || r3.isMeshLambertMaterial || r3.isMeshPhongMaterial ? m3.environment : null, R2 = r3.isMeshStandardMaterial || r3.isMeshLambertMaterial && !r3.envMap || r3.isMeshPhongMaterial && !r3.envMap, b2 = t2.get(r3.envMap || A3, R2), C2 = b2 && b2.mapping === pt ? b2.image.height : null, P2 = g2[r3.type];
       null !== r3.precision && (_2 = i2.getMaxPrecision(r3.precision), _2 !== r3.precision && as("WebGLProgram.getParameters:", r3.precision, "not supported, using", _2, "instead."));
       const U2 = x2.morphAttributes.position || x2.morphAttributes.normal || x2.morphAttributes.color, D2 = void 0 !== U2 ? U2.length : 0;
       let w2, I2, N2, y2, O2 = 0;
@@ -12549,10 +12549,10 @@ var EvioSim = (() => {
         const e3 = Hn2[P2];
         w2 = e3.vertexShader, I2 = e3.fragmentShader;
       } else w2 = r3.vertexShader, I2 = r3.fragmentShader, l2.update(r3), N2 = l2.getVertexShaderID(r3), y2 = l2.getFragmentShaderID(r3);
-      const F2 = e2.getRenderTarget(), B2 = e2.state.buffers.depth.getReversed(), G2 = true === S2.isInstancedMesh, H2 = true === S2.isBatchedMesh, V2 = !!r3.map, W2 = !!r3.matcap, z2 = !!b2, k2 = !!r3.aoMap, X2 = !!r3.lightMap, K2 = !!r3.bumpMap, Y2 = !!r3.normalMap, q2 = !!r3.displacementMap, j2 = !!r3.emissiveMap, Z2 = !!r3.metalnessMap, $2 = !!r3.roughnessMap, Q2 = r3.anisotropy > 0, J2 = r3.clearcoat > 0, ee2 = r3.dispersion > 0, te2 = r3.iridescence > 0, ne2 = r3.sheen > 0, ie2 = r3.transmission > 0, re2 = Q2 && !!r3.anisotropyMap, ae2 = J2 && !!r3.clearcoatMap, oe2 = J2 && !!r3.clearcoatNormalMap, se2 = J2 && !!r3.clearcoatRoughnessMap, le2 = te2 && !!r3.iridescenceMap, ce2 = te2 && !!r3.iridescenceThicknessMap, de2 = ne2 && !!r3.sheenColorMap, ue2 = ne2 && !!r3.sheenRoughnessMap, fe2 = !!r3.specularMap, pe2 = !!r3.specularColorMap, me2 = !!r3.specularIntensityMap, Ee2 = ie2 && !!r3.transmissionMap, xe2 = ie2 && !!r3.thicknessMap, Ae2 = !!r3.gradientMap, Re2 = !!r3.alphaMap, be2 = r3.alphaTest > 0, Ce2 = !!r3.alphaHash, Pe2 = !!r3.extensions;
+      const F2 = e2.getRenderTarget(), B3 = e2.state.buffers.depth.getReversed(), G2 = true === S2.isInstancedMesh, H3 = true === S2.isBatchedMesh, V2 = !!r3.map, W2 = !!r3.matcap, z2 = !!b2, k2 = !!r3.aoMap, X2 = !!r3.lightMap, K2 = !!r3.bumpMap, Y2 = !!r3.normalMap, q2 = !!r3.displacementMap, j2 = !!r3.emissiveMap, Z2 = !!r3.metalnessMap, $2 = !!r3.roughnessMap, Q2 = r3.anisotropy > 0, J2 = r3.clearcoat > 0, ee2 = r3.dispersion > 0, te2 = r3.iridescence > 0, ne2 = r3.sheen > 0, ie2 = r3.transmission > 0, re2 = Q2 && !!r3.anisotropyMap, ae2 = J2 && !!r3.clearcoatMap, oe2 = J2 && !!r3.clearcoatNormalMap, se2 = J2 && !!r3.clearcoatRoughnessMap, le2 = te2 && !!r3.iridescenceMap, ce2 = te2 && !!r3.iridescenceThicknessMap, de2 = ne2 && !!r3.sheenColorMap, ue2 = ne2 && !!r3.sheenRoughnessMap, fe2 = !!r3.specularMap, pe2 = !!r3.specularColorMap, me2 = !!r3.specularIntensityMap, Ee2 = ie2 && !!r3.transmissionMap, xe2 = ie2 && !!r3.thicknessMap, Ae2 = !!r3.gradientMap, Re2 = !!r3.alphaMap, be2 = r3.alphaTest > 0, Ce2 = !!r3.alphaHash, Pe2 = !!r3.extensions;
       let Le2 = Q;
       r3.toneMapped && (null !== F2 && true !== F2.isXRRenderTarget || (Le2 = e2.toneMapping));
-      const Ue2 = { shaderID: P2, shaderType: r3.type, shaderName: r3.name, vertexShader: w2, fragmentShader: I2, defines: r3.defines, customVertexShaderID: N2, customFragmentShaderID: y2, isRawShaderMaterial: true === r3.isRawShaderMaterial, glslVersion: r3.glslVersion, precision: _2, batching: H2, batchingColor: H2 && null !== S2._colorsTexture, instancing: G2, instancingColor: G2 && null !== S2.instanceColor, instancingMorph: G2 && null !== S2.morphTexture, outputColorSpace: null === F2 ? e2.outputColorSpace : true === F2.isXRRenderTarget ? F2.texture.colorSpace : Rs.workingColorSpace, alphaToCoverage: !!r3.alphaToCoverage, map: V2, matcap: W2, envMap: z2, envMapMode: z2 && b2.mapping, envMapCubeUVHeight: C2, aoMap: k2, lightMap: X2, bumpMap: K2, normalMap: Y2, displacementMap: q2, emissiveMap: j2, normalMapObjectSpace: Y2 && r3.normalMapType === Ke, normalMapTangentSpace: Y2 && r3.normalMapType === Qe, packedNormalMap: Y2 && r3.normalMapType === Qe && (De2 = r3.normalMap.format, De2 === Yt || De2 === ce || De2 === ke), metalnessMap: Z2, roughnessMap: $2, anisotropy: Q2, anisotropyMap: re2, clearcoat: J2, clearcoatMap: ae2, clearcoatNormalMap: oe2, clearcoatRoughnessMap: se2, dispersion: ee2, iridescence: te2, iridescenceMap: le2, iridescenceThicknessMap: ce2, sheen: ne2, sheenColorMap: de2, sheenRoughnessMap: ue2, specularMap: fe2, specularColorMap: pe2, specularIntensityMap: me2, transmission: ie2, transmissionMap: Ee2, thicknessMap: xe2, gradientMap: Ae2, opaque: false === r3.transparent && r3.blending === y && false === r3.alphaToCoverage, alphaMap: Re2, alphaTest: be2, alphaHash: Ce2, combine: r3.combine, mapUv: V2 && E2(r3.map.channel), aoMapUv: k2 && E2(r3.aoMap.channel), lightMapUv: X2 && E2(r3.lightMap.channel), bumpMapUv: K2 && E2(r3.bumpMap.channel), normalMapUv: Y2 && E2(r3.normalMap.channel), displacementMapUv: q2 && E2(r3.displacementMap.channel), emissiveMapUv: j2 && E2(r3.emissiveMap.channel), metalnessMapUv: Z2 && E2(r3.metalnessMap.channel), roughnessMapUv: $2 && E2(r3.roughnessMap.channel), anisotropyMapUv: re2 && E2(r3.anisotropyMap.channel), clearcoatMapUv: ae2 && E2(r3.clearcoatMap.channel), clearcoatNormalMapUv: oe2 && E2(r3.clearcoatNormalMap.channel), clearcoatRoughnessMapUv: se2 && E2(r3.clearcoatRoughnessMap.channel), iridescenceMapUv: le2 && E2(r3.iridescenceMap.channel), iridescenceThicknessMapUv: ce2 && E2(r3.iridescenceThicknessMap.channel), sheenColorMapUv: de2 && E2(r3.sheenColorMap.channel), sheenRoughnessMapUv: ue2 && E2(r3.sheenRoughnessMap.channel), specularMapUv: fe2 && E2(r3.specularMap.channel), specularColorMapUv: pe2 && E2(r3.specularColorMap.channel), specularIntensityMapUv: me2 && E2(r3.specularIntensityMap.channel), transmissionMapUv: Ee2 && E2(r3.transmissionMap.channel), thicknessMapUv: xe2 && E2(r3.thicknessMap.channel), alphaMapUv: Re2 && E2(r3.alphaMap.channel), vertexTangents: !!x2.attributes.tangent && (Y2 || Q2), vertexNormals: !!x2.attributes.normal, vertexColors: r3.vertexColors, vertexAlphas: true === r3.vertexColors && !!x2.attributes.color && 4 === x2.attributes.color.itemSize, pointsUvs: true === S2.isPoints && !!x2.attributes.uv && (V2 || Re2), fog: !!M2, useFog: true === r3.fog, fogExp2: !!M2 && M2.isFogExp2, flatShading: false === r3.wireframe && (true === r3.flatShading || void 0 === x2.attributes.normal && false === Y2 && (r3.isMeshLambertMaterial || r3.isMeshPhongMaterial || r3.isMeshStandardMaterial || r3.isMeshPhysicalMaterial)), sizeAttenuation: true === r3.sizeAttenuation, logarithmicDepthBuffer: h2, reversedDepthBuffer: B2, skinning: true === S2.isSkinnedMesh, morphTargets: void 0 !== x2.morphAttributes.position, morphNormals: void 0 !== x2.morphAttributes.normal, morphColors: void 0 !== x2.morphAttributes.color, morphTargetsCount: D2, morphTextureStride: O2, numDirLights: s3.directional.length, numPointLights: s3.point.length, numSpotLights: s3.spot.length, numSpotLightMaps: s3.spotLightMap.length, numRectAreaLights: s3.rectArea.length, numHemiLights: s3.hemi.length, numDirLightShadows: s3.directionalShadowMap.length, numPointLightShadows: s3.pointShadowMap.length, numSpotLightShadows: s3.spotShadowMap.length, numSpotLightShadowsWithMaps: s3.numSpotLightShadowsWithMaps, numLightProbes: s3.numLightProbes, numLightProbeGrids: T2.length, numClippingPlanes: o2.numPlanes, numClipIntersection: o2.numIntersection, dithering: r3.dithering, shadowMapEnabled: e2.shadowMap.enabled && u3.length > 0, shadowMapType: e2.shadowMap.type, toneMapping: Le2, decodeVideoTexture: V2 && true === r3.map.isVideoTexture && Rs.getTransfer(r3.map.colorSpace) === ri, decodeVideoTextureEmissive: j2 && true === r3.emissiveMap.isVideoTexture && Rs.getTransfer(r3.emissiveMap.colorSpace) === ri, premultipliedAlpha: r3.premultipliedAlpha, doubleSided: r3.side === p, flipSided: r3.side === d, useDepthPacking: r3.depthPacking >= 0, depthPacking: r3.depthPacking || 0, index0AttributeName: r3.index0AttributeName, extensionClipCullDistance: Pe2 && true === r3.extensions.clipCullDistance && n3.has("WEBGL_clip_cull_distance"), extensionMultiDraw: (Pe2 && true === r3.extensions.multiDraw || H2) && n3.has("WEBGL_multi_draw"), rendererExtensionParallelShaderCompile: n3.has("KHR_parallel_shader_compile"), customProgramCacheKey: r3.customProgramCacheKey() };
+      const Ue2 = { shaderID: P2, shaderType: r3.type, shaderName: r3.name, vertexShader: w2, fragmentShader: I2, defines: r3.defines, customVertexShaderID: N2, customFragmentShaderID: y2, isRawShaderMaterial: true === r3.isRawShaderMaterial, glslVersion: r3.glslVersion, precision: _2, batching: H3, batchingColor: H3 && null !== S2._colorsTexture, instancing: G2, instancingColor: G2 && null !== S2.instanceColor, instancingMorph: G2 && null !== S2.morphTexture, outputColorSpace: null === F2 ? e2.outputColorSpace : true === F2.isXRRenderTarget ? F2.texture.colorSpace : Rs.workingColorSpace, alphaToCoverage: !!r3.alphaToCoverage, map: V2, matcap: W2, envMap: z2, envMapMode: z2 && b2.mapping, envMapCubeUVHeight: C2, aoMap: k2, lightMap: X2, bumpMap: K2, normalMap: Y2, displacementMap: q2, emissiveMap: j2, normalMapObjectSpace: Y2 && r3.normalMapType === Ke, normalMapTangentSpace: Y2 && r3.normalMapType === Qe, packedNormalMap: Y2 && r3.normalMapType === Qe && (De2 = r3.normalMap.format, De2 === Yt || De2 === ce || De2 === ke), metalnessMap: Z2, roughnessMap: $2, anisotropy: Q2, anisotropyMap: re2, clearcoat: J2, clearcoatMap: ae2, clearcoatNormalMap: oe2, clearcoatRoughnessMap: se2, dispersion: ee2, iridescence: te2, iridescenceMap: le2, iridescenceThicknessMap: ce2, sheen: ne2, sheenColorMap: de2, sheenRoughnessMap: ue2, specularMap: fe2, specularColorMap: pe2, specularIntensityMap: me2, transmission: ie2, transmissionMap: Ee2, thicknessMap: xe2, gradientMap: Ae2, opaque: false === r3.transparent && r3.blending === y && false === r3.alphaToCoverage, alphaMap: Re2, alphaTest: be2, alphaHash: Ce2, combine: r3.combine, mapUv: V2 && E2(r3.map.channel), aoMapUv: k2 && E2(r3.aoMap.channel), lightMapUv: X2 && E2(r3.lightMap.channel), bumpMapUv: K2 && E2(r3.bumpMap.channel), normalMapUv: Y2 && E2(r3.normalMap.channel), displacementMapUv: q2 && E2(r3.displacementMap.channel), emissiveMapUv: j2 && E2(r3.emissiveMap.channel), metalnessMapUv: Z2 && E2(r3.metalnessMap.channel), roughnessMapUv: $2 && E2(r3.roughnessMap.channel), anisotropyMapUv: re2 && E2(r3.anisotropyMap.channel), clearcoatMapUv: ae2 && E2(r3.clearcoatMap.channel), clearcoatNormalMapUv: oe2 && E2(r3.clearcoatNormalMap.channel), clearcoatRoughnessMapUv: se2 && E2(r3.clearcoatRoughnessMap.channel), iridescenceMapUv: le2 && E2(r3.iridescenceMap.channel), iridescenceThicknessMapUv: ce2 && E2(r3.iridescenceThicknessMap.channel), sheenColorMapUv: de2 && E2(r3.sheenColorMap.channel), sheenRoughnessMapUv: ue2 && E2(r3.sheenRoughnessMap.channel), specularMapUv: fe2 && E2(r3.specularMap.channel), specularColorMapUv: pe2 && E2(r3.specularColorMap.channel), specularIntensityMapUv: me2 && E2(r3.specularIntensityMap.channel), transmissionMapUv: Ee2 && E2(r3.transmissionMap.channel), thicknessMapUv: xe2 && E2(r3.thicknessMap.channel), alphaMapUv: Re2 && E2(r3.alphaMap.channel), vertexTangents: !!x2.attributes.tangent && (Y2 || Q2), vertexNormals: !!x2.attributes.normal, vertexColors: r3.vertexColors, vertexAlphas: true === r3.vertexColors && !!x2.attributes.color && 4 === x2.attributes.color.itemSize, pointsUvs: true === S2.isPoints && !!x2.attributes.uv && (V2 || Re2), fog: !!M2, useFog: true === r3.fog, fogExp2: !!M2 && M2.isFogExp2, flatShading: false === r3.wireframe && (true === r3.flatShading || void 0 === x2.attributes.normal && false === Y2 && (r3.isMeshLambertMaterial || r3.isMeshPhongMaterial || r3.isMeshStandardMaterial || r3.isMeshPhysicalMaterial)), sizeAttenuation: true === r3.sizeAttenuation, logarithmicDepthBuffer: h2, reversedDepthBuffer: B3, skinning: true === S2.isSkinnedMesh, morphTargets: void 0 !== x2.morphAttributes.position, morphNormals: void 0 !== x2.morphAttributes.normal, morphColors: void 0 !== x2.morphAttributes.color, morphTargetsCount: D2, morphTextureStride: O2, numDirLights: s3.directional.length, numPointLights: s3.point.length, numSpotLights: s3.spot.length, numSpotLightMaps: s3.spotLightMap.length, numRectAreaLights: s3.rectArea.length, numHemiLights: s3.hemi.length, numDirLightShadows: s3.directionalShadowMap.length, numPointLightShadows: s3.pointShadowMap.length, numSpotLightShadows: s3.spotShadowMap.length, numSpotLightShadowsWithMaps: s3.numSpotLightShadowsWithMaps, numLightProbes: s3.numLightProbes, numLightProbeGrids: T2.length, numClippingPlanes: o2.numPlanes, numClipIntersection: o2.numIntersection, dithering: r3.dithering, shadowMapEnabled: e2.shadowMap.enabled && u3.length > 0, shadowMapType: e2.shadowMap.type, toneMapping: Le2, decodeVideoTexture: V2 && true === r3.map.isVideoTexture && Rs.getTransfer(r3.map.colorSpace) === ri, decodeVideoTextureEmissive: j2 && true === r3.emissiveMap.isVideoTexture && Rs.getTransfer(r3.emissiveMap.colorSpace) === ri, premultipliedAlpha: r3.premultipliedAlpha, doubleSided: r3.side === p, flipSided: r3.side === d, useDepthPacking: r3.depthPacking >= 0, depthPacking: r3.depthPacking || 0, index0AttributeName: r3.index0AttributeName, extensionClipCullDistance: Pe2 && true === r3.extensions.clipCullDistance && n3.has("WEBGL_clip_cull_distance"), extensionMultiDraw: (Pe2 && true === r3.extensions.multiDraw || H3) && n3.has("WEBGL_multi_draw"), rendererExtensionParallelShaderCompile: n3.has("KHR_parallel_shader_compile"), customProgramCacheKey: r3.customProgramCacheKey() };
       var De2;
       return Ue2.vertexUv1s = d2.has(1), Ue2.vertexUv2s = d2.has(2), Ue2.vertexUv3s = d2.has(3), d2.clear(), Ue2;
     }, getProgramCacheKey: function(t3) {
@@ -12848,7 +12848,7 @@ var EvioSim = (() => {
     S2.defines.HORIZONTAL_PASS = 1;
     const M2 = new Wn();
     M2.setAttribute("position", new Mn(new Float32Array([-1, -1, 0.5, 3, -1, 0.5, -1, 3, 0.5]), 3));
-    const x2 = new Ra(M2, g2), A2 = this;
+    const x2 = new Ra(M2, g2), A3 = this;
     this.enabled = false, this.autoUpdate = true, this.needsUpdate = false, this.type = h;
     let R2 = this.type;
     function C2(t2, i3) {
@@ -12903,8 +12903,8 @@ var EvioSim = (() => {
       }
     }
     this.render = function(t2, n4, i3) {
-      if (false === A2.enabled) return;
-      if (false === A2.autoUpdate && false === A2.needsUpdate) return;
+      if (false === A3.enabled) return;
+      if (false === A3.autoUpdate && false === A3.needsUpdate) return;
       if (0 === t2.length) return;
       this.type === l && (as("WebGLShadowMap: PCFSoftShadowMap has been deprecated. Using PCFShadowMap instead."), this.type = h);
       const o2 = e2.getRenderTarget(), l2 = e2.getActiveCubeFace(), c2 = e2.getActiveMipmapLevel(), u3 = e2.state;
@@ -12950,7 +12950,7 @@ var EvioSim = (() => {
         }
         true !== c3.isPointLightShadow && this.type === c && C2(c3, i3), c3.needsUpdate = false;
       }
-      R2 = this.type, A2.needsUpdate = false, e2.setRenderTarget(o2, l2, c2);
+      R2 = this.type, A3.needsUpdate = false, e2.setRenderTarget(o2, l2, c2);
     };
   }
   function ga2(e2, t2) {
@@ -13040,13 +13040,13 @@ var EvioSim = (() => {
         t3 = false, n3 = null, i3 = null, r3 = null, a3 = null, o3 = null, s3 = null, l3 = null, c2 = null;
       } };
     }(), o2 = /* @__PURE__ */ new WeakMap(), s2 = /* @__PURE__ */ new WeakMap();
-    let l2 = {}, d2 = {}, u2 = {}, f2 = /* @__PURE__ */ new WeakMap(), p2 = [], m2 = null, h2 = false, _2 = null, g2 = null, v2 = null, E2 = null, S2 = null, T2 = null, M2 = null, x2 = new Pr(0, 0, 0), A2 = 0, R2 = false, b2 = null, C2 = null, P2 = null, L2 = null, U2 = null;
+    let l2 = {}, d2 = {}, u2 = {}, f2 = /* @__PURE__ */ new WeakMap(), p2 = [], m2 = null, h2 = false, _2 = null, g2 = null, v2 = null, E2 = null, S2 = null, T2 = null, M2 = null, x2 = new Pr(0, 0, 0), A3 = 0, R2 = false, b2 = null, C2 = null, P2 = null, L2 = null, U2 = null;
     const I2 = e2.getParameter(e2.MAX_COMBINED_TEXTURE_IMAGE_UNITS);
     let N2 = false, y2 = 0;
     const O2 = e2.getParameter(e2.VERSION);
     -1 !== O2.indexOf("WebGL") ? (y2 = parseFloat(/^WebGL (\d)/.exec(O2)[1]), N2 = y2 >= 1) : -1 !== O2.indexOf("OpenGL ES") && (y2 = parseFloat(/^OpenGL ES (\d)/.exec(O2)[1]), N2 = y2 >= 2);
-    let F2 = null, B2 = {};
-    const G2 = e2.getParameter(e2.SCISSOR_BOX), H2 = e2.getParameter(e2.VIEWPORT), V2 = new Js().fromArray(G2), W2 = new Js().fromArray(H2);
+    let F2 = null, B3 = {};
+    const G2 = e2.getParameter(e2.SCISSOR_BOX), H3 = e2.getParameter(e2.VIEWPORT), V2 = new Js().fromArray(G2), W2 = new Js().fromArray(H3);
     function z2(t3, n3, i3, r3) {
       const a3 = new Uint8Array(4), o3 = e2.createTexture();
       e2.bindTexture(t3, o3), e2.texParameteri(t3, e2.TEXTURE_MIN_FILTER, e2.NEAREST), e2.texParameteri(t3, e2.TEXTURE_MAG_FILTER, e2.NEAREST);
@@ -13066,7 +13066,7 @@ var EvioSim = (() => {
     const j2 = { [T]: e2.ZERO, [z]: e2.ONE, [C]: e2.SRC_COLOR, [B]: e2.SRC_ALPHA, [V]: e2.SRC_ALPHA_SATURATE, [R]: e2.DST_COLOR, [O]: e2.DST_ALPHA, [I]: e2.ONE_MINUS_SRC_COLOR, [k]: e2.ONE_MINUS_SRC_ALPHA, [N]: e2.ONE_MINUS_DST_COLOR, [P]: e2.ONE_MINUS_DST_ALPHA, [E]: e2.CONSTANT_COLOR, [L]: e2.ONE_MINUS_CONSTANT_COLOR, [F]: e2.CONSTANT_ALPHA, [j]: e2.ONE_MINUS_CONSTANT_ALPHA };
     function Z2(t3, n3, i3, r3, a3, o3, s3, l3, c2, d3) {
       if (t3 !== m) {
-        if (false === h2 && (X2(e2.BLEND), h2 = true), t3 === b) a3 = a3 || n3, o3 = o3 || i3, s3 = s3 || r3, n3 === g2 && a3 === S2 || (e2.blendEquationSeparate(q2[n3], q2[a3]), g2 = n3, S2 = a3), i3 === v2 && r3 === E2 && o3 === T2 && s3 === M2 || (e2.blendFuncSeparate(j2[i3], j2[r3], j2[o3], j2[s3]), v2 = i3, E2 = r3, T2 = o3, M2 = s3), false !== l3.equals(x2) && c2 === A2 || (e2.blendColor(l3.r, l3.g, l3.b, c2), x2.copy(l3), A2 = c2), _2 = t3, R2 = false;
+        if (false === h2 && (X2(e2.BLEND), h2 = true), t3 === b) a3 = a3 || n3, o3 = o3 || i3, s3 = s3 || r3, n3 === g2 && a3 === S2 || (e2.blendEquationSeparate(q2[n3], q2[a3]), g2 = n3, S2 = a3), i3 === v2 && r3 === E2 && o3 === T2 && s3 === M2 || (e2.blendFuncSeparate(j2[i3], j2[r3], j2[o3], j2[s3]), v2 = i3, E2 = r3, T2 = o3, M2 = s3), false !== l3.equals(x2) && c2 === A3 || (e2.blendColor(l3.r, l3.g, l3.b, c2), x2.copy(l3), A3 = c2), _2 = t3, R2 = false;
         else if (t3 !== _2 || d3 !== R2) {
           if (g2 === w && S2 === w || (e2.blendEquation(e2.FUNC_ADD), g2 = w, S2 = w), d3) switch (t3) {
             case y:
@@ -13100,7 +13100,7 @@ var EvioSim = (() => {
             default:
               os("WebGLState: Invalid blending: ", t3);
           }
-          v2 = null, E2 = null, T2 = null, M2 = null, x2.set(0, 0, 0), A2 = 0, _2 = t3, R2 = d3;
+          v2 = null, E2 = null, T2 = null, M2 = null, x2.set(0, 0, 0), A3 = 0, _2 = t3, R2 = d3;
         }
       } else true === h2 && (Y2(e2.BLEND), h2 = false);
     }
@@ -13142,10 +13142,10 @@ var EvioSim = (() => {
       void 0 === t3 && (t3 = e2.TEXTURE0 + I2 - 1), F2 !== t3 && (e2.activeTexture(t3), F2 = t3);
     }, bindTexture: function(t3, n3, i3) {
       void 0 === i3 && (i3 = null === F2 ? e2.TEXTURE0 + I2 - 1 : F2);
-      let r3 = B2[i3];
-      void 0 === r3 && (r3 = { type: void 0, texture: void 0 }, B2[i3] = r3), r3.type === t3 && r3.texture === n3 || (F2 !== i3 && (e2.activeTexture(i3), F2 = i3), e2.bindTexture(t3, n3 || k2[t3]), r3.type = t3, r3.texture = n3);
+      let r3 = B3[i3];
+      void 0 === r3 && (r3 = { type: void 0, texture: void 0 }, B3[i3] = r3), r3.type === t3 && r3.texture === n3 || (F2 !== i3 && (e2.activeTexture(i3), F2 = i3), e2.bindTexture(t3, n3 || k2[t3]), r3.type = t3, r3.texture = n3);
     }, unbindTexture: function() {
-      const t3 = B2[F2];
+      const t3 = B3[F2];
       void 0 !== t3 && void 0 !== t3.type && (e2.bindTexture(t3.type, null), t3.type = void 0, t3.texture = void 0);
     }, compressedTexImage2D: function() {
       try {
@@ -13224,7 +13224,7 @@ var EvioSim = (() => {
     }, viewport: function(t3) {
       false === W2.equals(t3) && (e2.viewport(t3.x, t3.y, t3.z, t3.w), W2.copy(t3));
     }, reset: function() {
-      e2.disable(e2.BLEND), e2.disable(e2.CULL_FACE), e2.disable(e2.DEPTH_TEST), e2.disable(e2.POLYGON_OFFSET_FILL), e2.disable(e2.SCISSOR_TEST), e2.disable(e2.STENCIL_TEST), e2.disable(e2.SAMPLE_ALPHA_TO_COVERAGE), e2.blendEquation(e2.FUNC_ADD), e2.blendFunc(e2.ONE, e2.ZERO), e2.blendFuncSeparate(e2.ONE, e2.ZERO, e2.ONE, e2.ZERO), e2.blendColor(0, 0, 0, 0), e2.colorMask(true, true, true, true), e2.clearColor(0, 0, 0, 0), e2.depthMask(true), e2.depthFunc(e2.LESS), r2.setReversed(false), e2.clearDepth(1), e2.stencilMask(4294967295), e2.stencilFunc(e2.ALWAYS, 0, 4294967295), e2.stencilOp(e2.KEEP, e2.KEEP, e2.KEEP), e2.clearStencil(0), e2.cullFace(e2.BACK), e2.frontFace(e2.CCW), e2.polygonOffset(0, 0), e2.activeTexture(e2.TEXTURE0), e2.bindFramebuffer(e2.FRAMEBUFFER, null), e2.bindFramebuffer(e2.DRAW_FRAMEBUFFER, null), e2.bindFramebuffer(e2.READ_FRAMEBUFFER, null), e2.useProgram(null), e2.lineWidth(1), e2.scissor(0, 0, e2.canvas.width, e2.canvas.height), e2.viewport(0, 0, e2.canvas.width, e2.canvas.height), e2.pixelStorei(e2.PACK_ALIGNMENT, 4), e2.pixelStorei(e2.UNPACK_ALIGNMENT, 4), e2.pixelStorei(e2.UNPACK_FLIP_Y_WEBGL, false), e2.pixelStorei(e2.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false), e2.pixelStorei(e2.UNPACK_COLORSPACE_CONVERSION_WEBGL, e2.BROWSER_DEFAULT_WEBGL), e2.pixelStorei(e2.PACK_ROW_LENGTH, 0), e2.pixelStorei(e2.PACK_SKIP_PIXELS, 0), e2.pixelStorei(e2.PACK_SKIP_ROWS, 0), e2.pixelStorei(e2.UNPACK_ROW_LENGTH, 0), e2.pixelStorei(e2.UNPACK_IMAGE_HEIGHT, 0), e2.pixelStorei(e2.UNPACK_SKIP_PIXELS, 0), e2.pixelStorei(e2.UNPACK_SKIP_ROWS, 0), e2.pixelStorei(e2.UNPACK_SKIP_IMAGES, 0), l2 = {}, d2 = {}, F2 = null, B2 = {}, u2 = {}, f2 = /* @__PURE__ */ new WeakMap(), p2 = [], m2 = null, h2 = false, _2 = null, g2 = null, v2 = null, E2 = null, S2 = null, T2 = null, M2 = null, x2 = new Pr(0, 0, 0), A2 = 0, R2 = false, b2 = null, C2 = null, P2 = null, L2 = null, U2 = null, V2.set(0, 0, e2.canvas.width, e2.canvas.height), W2.set(0, 0, e2.canvas.width, e2.canvas.height), i2.reset(), r2.reset(), a2.reset();
+      e2.disable(e2.BLEND), e2.disable(e2.CULL_FACE), e2.disable(e2.DEPTH_TEST), e2.disable(e2.POLYGON_OFFSET_FILL), e2.disable(e2.SCISSOR_TEST), e2.disable(e2.STENCIL_TEST), e2.disable(e2.SAMPLE_ALPHA_TO_COVERAGE), e2.blendEquation(e2.FUNC_ADD), e2.blendFunc(e2.ONE, e2.ZERO), e2.blendFuncSeparate(e2.ONE, e2.ZERO, e2.ONE, e2.ZERO), e2.blendColor(0, 0, 0, 0), e2.colorMask(true, true, true, true), e2.clearColor(0, 0, 0, 0), e2.depthMask(true), e2.depthFunc(e2.LESS), r2.setReversed(false), e2.clearDepth(1), e2.stencilMask(4294967295), e2.stencilFunc(e2.ALWAYS, 0, 4294967295), e2.stencilOp(e2.KEEP, e2.KEEP, e2.KEEP), e2.clearStencil(0), e2.cullFace(e2.BACK), e2.frontFace(e2.CCW), e2.polygonOffset(0, 0), e2.activeTexture(e2.TEXTURE0), e2.bindFramebuffer(e2.FRAMEBUFFER, null), e2.bindFramebuffer(e2.DRAW_FRAMEBUFFER, null), e2.bindFramebuffer(e2.READ_FRAMEBUFFER, null), e2.useProgram(null), e2.lineWidth(1), e2.scissor(0, 0, e2.canvas.width, e2.canvas.height), e2.viewport(0, 0, e2.canvas.width, e2.canvas.height), e2.pixelStorei(e2.PACK_ALIGNMENT, 4), e2.pixelStorei(e2.UNPACK_ALIGNMENT, 4), e2.pixelStorei(e2.UNPACK_FLIP_Y_WEBGL, false), e2.pixelStorei(e2.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false), e2.pixelStorei(e2.UNPACK_COLORSPACE_CONVERSION_WEBGL, e2.BROWSER_DEFAULT_WEBGL), e2.pixelStorei(e2.PACK_ROW_LENGTH, 0), e2.pixelStorei(e2.PACK_SKIP_PIXELS, 0), e2.pixelStorei(e2.PACK_SKIP_ROWS, 0), e2.pixelStorei(e2.UNPACK_ROW_LENGTH, 0), e2.pixelStorei(e2.UNPACK_IMAGE_HEIGHT, 0), e2.pixelStorei(e2.UNPACK_SKIP_PIXELS, 0), e2.pixelStorei(e2.UNPACK_SKIP_ROWS, 0), e2.pixelStorei(e2.UNPACK_SKIP_IMAGES, 0), l2 = {}, d2 = {}, F2 = null, B3 = {}, u2 = {}, f2 = /* @__PURE__ */ new WeakMap(), p2 = [], m2 = null, h2 = false, _2 = null, g2 = null, v2 = null, E2 = null, S2 = null, T2 = null, M2 = null, x2 = new Pr(0, 0, 0), A3 = 0, R2 = false, b2 = null, C2 = null, P2 = null, L2 = null, U2 = null, V2.set(0, 0, e2.canvas.width, e2.canvas.height), W2.set(0, 0, e2.canvas.width, e2.canvas.height), i2.reset(), r2.reset(), a2.reset();
     } };
   }
   function va2(e2, n3, i2, r2, a2, o2, s2) {
@@ -13254,7 +13254,7 @@ var EvioSim = (() => {
       }
       return e3;
     }
-    function A2(e3) {
+    function A3(e3) {
       return e3.generateMipmaps;
     }
     function R2(t2) {
@@ -13282,7 +13282,7 @@ var EvioSim = (() => {
       return t2 ? null === n4 || n4 === Ot || n4 === Et ? i3 = e2.DEPTH24_STENCIL8 : n4 === Pt ? i3 = e2.DEPTH32F_STENCIL8 : n4 === Bt && (i3 = e2.DEPTH24_STENCIL8, as("DepthTexture: 16 bit depth attachment is not supported with stencil. Using 24-bit attachment.")) : null === n4 || n4 === Ot || n4 === Et ? i3 = e2.DEPTH_COMPONENT24 : n4 === Pt ? i3 = e2.DEPTH_COMPONENT32F : n4 === Bt && (i3 = e2.DEPTH_COMPONENT16), i3;
     }
     function L2(e3, t2) {
-      return true === A2(e3) || e3.isFramebufferTexture && e3.minFilter !== ft && e3.minFilter !== Mt ? Math.log2(Math.max(t2.width, t2.height)) + 1 : void 0 !== e3.mipmaps && e3.mipmaps.length > 0 ? e3.mipmaps.length : e3.isCompressedTexture && Array.isArray(e3.image) ? t2.mipmaps.length : 1;
+      return true === A3(e3) || e3.isFramebufferTexture && e3.minFilter !== ft && e3.minFilter !== Mt ? Math.log2(Math.max(t2.width, t2.height)) + 1 : void 0 !== e3.mipmaps && e3.mipmaps.length > 0 ? e3.mipmaps.length : e3.isCompressedTexture && Array.isArray(e3.image) ? t2.mipmaps.length : 1;
     }
     function U2(e3) {
       const t2 = e3.target;
@@ -13343,9 +13343,9 @@ var EvioSim = (() => {
       } else t2.isExternalTexture && (a3.__webglTexture = t2.sourceTexture ? t2.sourceTexture : null);
       i2.bindTexture(e2.TEXTURE_2D, a3.__webglTexture, e2.TEXTURE0 + n4);
     }
-    const G2 = { [mt]: e2.REPEAT, [yt]: e2.CLAMP_TO_EDGE, [gt]: e2.MIRRORED_REPEAT }, H2 = { [ft]: e2.NEAREST, [xt]: e2.NEAREST_MIPMAP_NEAREST, [vt]: e2.NEAREST_MIPMAP_LINEAR, [Mt]: e2.LINEAR, [St]: e2.LINEAR_MIPMAP_NEAREST, [At]: e2.LINEAR_MIPMAP_LINEAR }, V2 = { [_i]: e2.NEVER, [ki]: e2.ALWAYS, [Ai]: e2.LESS, [zi]: e2.LEQUAL, [Ti]: e2.EQUAL, [Bi]: e2.GEQUAL, [Ci]: e2.GREATER, [Ii]: e2.NOTEQUAL };
+    const G2 = { [mt]: e2.REPEAT, [yt]: e2.CLAMP_TO_EDGE, [gt]: e2.MIRRORED_REPEAT }, H3 = { [ft]: e2.NEAREST, [xt]: e2.NEAREST_MIPMAP_NEAREST, [vt]: e2.NEAREST_MIPMAP_LINEAR, [Mt]: e2.LINEAR, [St]: e2.LINEAR_MIPMAP_NEAREST, [At]: e2.LINEAR_MIPMAP_LINEAR }, V2 = { [_i]: e2.NEVER, [ki]: e2.ALWAYS, [Ai]: e2.LESS, [zi]: e2.LEQUAL, [Ti]: e2.EQUAL, [Bi]: e2.GEQUAL, [Ci]: e2.GREATER, [Ii]: e2.NOTEQUAL };
     function W2(t2, i3) {
-      if (i3.type !== Pt || false !== n3.has("OES_texture_float_linear") || i3.magFilter !== Mt && i3.magFilter !== St && i3.magFilter !== vt && i3.magFilter !== At && i3.minFilter !== Mt && i3.minFilter !== St && i3.minFilter !== vt && i3.minFilter !== At || as("WebGLRenderer: Unable to use linear filtering with floating point textures. OES_texture_float_linear not supported on this device."), e2.texParameteri(t2, e2.TEXTURE_WRAP_S, G2[i3.wrapS]), e2.texParameteri(t2, e2.TEXTURE_WRAP_T, G2[i3.wrapT]), t2 !== e2.TEXTURE_3D && t2 !== e2.TEXTURE_2D_ARRAY || e2.texParameteri(t2, e2.TEXTURE_WRAP_R, G2[i3.wrapR]), e2.texParameteri(t2, e2.TEXTURE_MAG_FILTER, H2[i3.magFilter]), e2.texParameteri(t2, e2.TEXTURE_MIN_FILTER, H2[i3.minFilter]), i3.compareFunction && (e2.texParameteri(t2, e2.TEXTURE_COMPARE_MODE, e2.COMPARE_REF_TO_TEXTURE), e2.texParameteri(t2, e2.TEXTURE_COMPARE_FUNC, V2[i3.compareFunction])), true === n3.has("EXT_texture_filter_anisotropic")) {
+      if (i3.type !== Pt || false !== n3.has("OES_texture_float_linear") || i3.magFilter !== Mt && i3.magFilter !== St && i3.magFilter !== vt && i3.magFilter !== At && i3.minFilter !== Mt && i3.minFilter !== St && i3.minFilter !== vt && i3.minFilter !== At || as("WebGLRenderer: Unable to use linear filtering with floating point textures. OES_texture_float_linear not supported on this device."), e2.texParameteri(t2, e2.TEXTURE_WRAP_S, G2[i3.wrapS]), e2.texParameteri(t2, e2.TEXTURE_WRAP_T, G2[i3.wrapT]), t2 !== e2.TEXTURE_3D && t2 !== e2.TEXTURE_2D_ARRAY || e2.texParameteri(t2, e2.TEXTURE_WRAP_R, G2[i3.wrapR]), e2.texParameteri(t2, e2.TEXTURE_MAG_FILTER, H3[i3.magFilter]), e2.texParameteri(t2, e2.TEXTURE_MIN_FILTER, H3[i3.minFilter]), i3.compareFunction && (e2.texParameteri(t2, e2.TEXTURE_COMPARE_MODE, e2.COMPARE_REF_TO_TEXTURE), e2.texParameteri(t2, e2.TEXTURE_COMPARE_FUNC, V2[i3.compareFunction])), true === n3.has("EXT_texture_filter_anisotropic")) {
         if (i3.magFilter === ft) return;
         if (i3.minFilter !== vt && i3.minFilter !== At) return;
         if (i3.type === Pt && false === n3.has("OES_texture_float_linear")) return;
@@ -13478,7 +13478,7 @@ var EvioSim = (() => {
           }
           T2 && i2.texSubImage2D(e2.TEXTURE_2D, 0, 0, 0, r3, p2, t3);
         } else i2.texImage2D(e2.TEXTURE_2D, 0, _3, r3, p2, t3);
-        A2(n4) && R2(l3), u3.__version = d3.version, n4.onUpdate && n4.onUpdate(n4);
+        A3(n4) && R2(l3), u3.__version = d3.version, n4.onUpdate && n4.onUpdate(n4);
       }
       t2.__version = n4.version;
     }
@@ -13631,7 +13631,7 @@ var EvioSim = (() => {
               }
             }
           }
-          A2(n5) && R2(e2.TEXTURE_CUBE_MAP), d3.__version = c3.version, n5.onUpdate && n5.onUpdate(n5);
+          A3(n5) && R2(e2.TEXTURE_CUBE_MAP), d3.__version = c3.version, n5.onUpdate && n5.onUpdate(n5);
         }
         t3.__version = n5.version;
       })(s3, t2, n4) : i2.bindTexture(e2.TEXTURE_CUBE_MAP, s3.__webglTexture, e2.TEXTURE0 + n4);
@@ -13672,26 +13672,26 @@ var EvioSim = (() => {
         i2.bindTexture(e2.TEXTURE_CUBE_MAP, l3.__webglTexture), W2(e2.TEXTURE_CUBE_MAP, n4);
         for (let i3 = 0; i3 < 6; i3++) if (n4.mipmaps && n4.mipmaps.length > 0) for (let r3 = 0; r3 < n4.mipmaps.length; r3++) K2(a3.__webglFramebuffer[i3][r3], t2, n4, e2.COLOR_ATTACHMENT0, e2.TEXTURE_CUBE_MAP_POSITIVE_X + i3, r3);
         else K2(a3.__webglFramebuffer[i3], t2, n4, e2.COLOR_ATTACHMENT0, e2.TEXTURE_CUBE_MAP_POSITIVE_X + i3, 0);
-        A2(n4) && R2(e2.TEXTURE_CUBE_MAP), i2.unbindTexture();
+        A3(n4) && R2(e2.TEXTURE_CUBE_MAP), i2.unbindTexture();
       } else if (u3) {
         for (let n5 = 0, o3 = c3.length; n5 < o3; n5++) {
           const o4 = c3[n5], s3 = r2.get(o4);
           let l4 = e2.TEXTURE_2D;
-          (t2.isWebGL3DRenderTarget || t2.isWebGLArrayRenderTarget) && (l4 = t2.isWebGL3DRenderTarget ? e2.TEXTURE_3D : e2.TEXTURE_2D_ARRAY), i2.bindTexture(l4, s3.__webglTexture), W2(l4, o4), K2(a3.__webglFramebuffer, t2, o4, e2.COLOR_ATTACHMENT0 + n5, l4, 0), A2(o4) && R2(l4);
+          (t2.isWebGL3DRenderTarget || t2.isWebGLArrayRenderTarget) && (l4 = t2.isWebGL3DRenderTarget ? e2.TEXTURE_3D : e2.TEXTURE_2D_ARRAY), i2.bindTexture(l4, s3.__webglTexture), W2(l4, o4), K2(a3.__webglFramebuffer, t2, o4, e2.COLOR_ATTACHMENT0 + n5, l4, 0), A3(o4) && R2(l4);
         }
         i2.unbindTexture();
       } else {
         let r3 = e2.TEXTURE_2D;
         if ((t2.isWebGL3DRenderTarget || t2.isWebGLArrayRenderTarget) && (r3 = t2.isWebGL3DRenderTarget ? e2.TEXTURE_3D : e2.TEXTURE_2D_ARRAY), i2.bindTexture(r3, l3.__webglTexture), W2(r3, n4), n4.mipmaps && n4.mipmaps.length > 0) for (let i3 = 0; i3 < n4.mipmaps.length; i3++) K2(a3.__webglFramebuffer[i3], t2, n4, e2.COLOR_ATTACHMENT0, r3, i3);
         else K2(a3.__webglFramebuffer, t2, n4, e2.COLOR_ATTACHMENT0, r3, 0);
-        A2(n4) && R2(r3), i2.unbindTexture();
+        A3(n4) && R2(r3), i2.unbindTexture();
       }
       t2.depthBuffer && j2(t2);
     }, this.updateRenderTargetMipmap = function(e3) {
       const t2 = e3.textures;
       for (let n4 = 0, a3 = t2.length; n4 < a3; n4++) {
         const a4 = t2[n4];
-        if (A2(a4)) {
+        if (A3(a4)) {
           const t3 = b2(e3), n5 = r2.get(a4).__webglTexture;
           i2.bindTexture(t3, n5), R2(t3), i2.unbindTexture();
         }
@@ -13847,7 +13847,7 @@ var EvioSim = (() => {
       const r2 = this;
       let a2 = null, o2 = 1, s2 = null, l2 = "local-floor", c2 = 1, d2 = null, u2 = null, f2 = null, p2 = null, m2 = null, h2 = null;
       const _2 = "undefined" != typeof XRWebGLBinding, g2 = new Sa2(), E2 = {}, T2 = n3.getContextAttributes();
-      let x2 = null, A2 = null;
+      let x2 = null, A3 = null;
       const R2 = [], b2 = [], C2 = new _s();
       let L2 = null;
       const U2 = new iu();
@@ -13862,15 +13862,15 @@ var EvioSim = (() => {
         const n4 = R2[t2];
         void 0 !== n4 && (n4.update(e3.inputSource, e3.frame, d2 || s2), n4.dispatchEvent({ type: e3.type, data: e3.inputSource }));
       }
-      function B2() {
-        a2.removeEventListener("select", F2), a2.removeEventListener("selectstart", F2), a2.removeEventListener("selectend", F2), a2.removeEventListener("squeeze", F2), a2.removeEventListener("squeezestart", F2), a2.removeEventListener("squeezeend", F2), a2.removeEventListener("end", B2), a2.removeEventListener("inputsourceschange", G2);
+      function B3() {
+        a2.removeEventListener("select", F2), a2.removeEventListener("selectstart", F2), a2.removeEventListener("selectend", F2), a2.removeEventListener("squeeze", F2), a2.removeEventListener("squeezestart", F2), a2.removeEventListener("squeezeend", F2), a2.removeEventListener("end", B3), a2.removeEventListener("inputsourceschange", G2);
         for (let e3 = 0; e3 < R2.length; e3++) {
           const t2 = b2[e3];
           null !== t2 && (b2[e3] = null, R2[e3].disconnect(t2));
         }
         y2 = null, O2 = null, g2.reset();
         for (const e3 in E2) delete E2[e3];
-        e2.setRenderTarget(x2), m2 = null, p2 = null, f2 = null, a2 = null, A2 = null, k2.stop(), r2.isPresenting = false, e2.setPixelRatio(L2), e2.setSize(C2.width, C2.height, false), r2.dispatchEvent({ type: "sessionend" });
+        e2.setRenderTarget(x2), m2 = null, p2 = null, f2 = null, a2 = null, A3 = null, k2.stop(), r2.isPresenting = false, e2.setPixelRatio(L2), e2.setSize(C2.width, C2.height, false), r2.dispatchEvent({ type: "sessionend" });
       }
       function G2(e3) {
         for (let t2 = 0; t2 < e3.removed.length; t2++) {
@@ -13924,24 +13924,24 @@ var EvioSim = (() => {
         return a2;
       }, this.setSession = async function(t2) {
         if (a2 = t2, null !== a2) {
-          x2 = e2.getRenderTarget(), a2.addEventListener("select", F2), a2.addEventListener("selectstart", F2), a2.addEventListener("selectend", F2), a2.addEventListener("squeeze", F2), a2.addEventListener("squeezestart", F2), a2.addEventListener("squeezeend", F2), a2.addEventListener("end", B2), a2.addEventListener("inputsourceschange", G2), true !== T2.xrCompatible && await n3.makeXRCompatible(), L2 = e2.getPixelRatio(), e2.getSize(C2);
+          x2 = e2.getRenderTarget(), a2.addEventListener("select", F2), a2.addEventListener("selectstart", F2), a2.addEventListener("selectend", F2), a2.addEventListener("squeeze", F2), a2.addEventListener("squeezestart", F2), a2.addEventListener("squeezeend", F2), a2.addEventListener("end", B3), a2.addEventListener("inputsourceschange", G2), true !== T2.xrCompatible && await n3.makeXRCompatible(), L2 = e2.getPixelRatio(), e2.getSize(C2);
           if (_2 && "createProjectionLayer" in XRWebGLBinding.prototype) {
             let t3 = null, i2 = null, r3 = null;
             T2.depth && (r3 = T2.stencil ? n3.DEPTH24_STENCIL8 : n3.DEPTH_COMPONENT24, t3 = T2.stencil ? qt : Wt, i2 = T2.stencil ? Et : Ot);
             const s3 = { colorFormat: n3.RGBA8, depthFormat: r3, scaleFactor: o2 };
-            f2 = this.getBinding(), p2 = f2.createProjectionLayer(s3), a2.updateRenderState({ layers: [p2] }), e2.setPixelRatio(1), e2.setSize(p2.textureWidth, p2.textureHeight, false), A2 = new Ys(p2.textureWidth, p2.textureHeight, { format: Ut, type: zt, depthTexture: new ph(p2.textureWidth, p2.textureHeight, i2, void 0, void 0, void 0, void 0, void 0, void 0, t3), stencilBuffer: T2.stencil, colorSpace: e2.outputColorSpace, samples: T2.antialias ? 4 : 0, resolveDepthBuffer: false === p2.ignoreDepthValues, resolveStencilBuffer: false === p2.ignoreDepthValues });
+            f2 = this.getBinding(), p2 = f2.createProjectionLayer(s3), a2.updateRenderState({ layers: [p2] }), e2.setPixelRatio(1), e2.setSize(p2.textureWidth, p2.textureHeight, false), A3 = new Ys(p2.textureWidth, p2.textureHeight, { format: Ut, type: zt, depthTexture: new ph(p2.textureWidth, p2.textureHeight, i2, void 0, void 0, void 0, void 0, void 0, void 0, t3), stencilBuffer: T2.stencil, colorSpace: e2.outputColorSpace, samples: T2.antialias ? 4 : 0, resolveDepthBuffer: false === p2.ignoreDepthValues, resolveStencilBuffer: false === p2.ignoreDepthValues });
           } else {
             const t3 = { antialias: T2.antialias, alpha: true, depth: T2.depth, stencil: T2.stencil, framebufferScaleFactor: o2 };
-            m2 = new XRWebGLLayer(a2, n3, t3), a2.updateRenderState({ baseLayer: m2 }), e2.setPixelRatio(1), e2.setSize(m2.framebufferWidth, m2.framebufferHeight, false), A2 = new Ys(m2.framebufferWidth, m2.framebufferHeight, { format: Ut, type: zt, colorSpace: e2.outputColorSpace, stencilBuffer: T2.stencil, resolveDepthBuffer: false === m2.ignoreDepthValues, resolveStencilBuffer: false === m2.ignoreDepthValues });
+            m2 = new XRWebGLLayer(a2, n3, t3), a2.updateRenderState({ baseLayer: m2 }), e2.setPixelRatio(1), e2.setSize(m2.framebufferWidth, m2.framebufferHeight, false), A3 = new Ys(m2.framebufferWidth, m2.framebufferHeight, { format: Ut, type: zt, colorSpace: e2.outputColorSpace, stencilBuffer: T2.stencil, resolveDepthBuffer: false === m2.ignoreDepthValues, resolveStencilBuffer: false === m2.ignoreDepthValues });
           }
-          A2.isXRRenderTarget = true, this.setFoveation(c2), d2 = null, s2 = await a2.requestReferenceSpace(l2), k2.setContext(a2), k2.start(), r2.isPresenting = true, r2.dispatchEvent({ type: "sessionstart" });
+          A3.isXRRenderTarget = true, this.setFoveation(c2), d2 = null, s2 = await a2.requestReferenceSpace(l2), k2.setContext(a2), k2.start(), r2.isPresenting = true, r2.dispatchEvent({ type: "sessionstart" });
         }
       }, this.getEnvironmentBlendMode = function() {
         if (null !== a2) return a2.environmentBlendMode;
       }, this.getDepthTexture = function() {
         return g2.getDepthTexture();
       };
-      const H2 = new Ts(), V2 = new Ts();
+      const H3 = new Ts(), V2 = new Ts();
       function W2(e3, t2) {
         null === t2 ? e3.matrixWorld.copy(e3.matrix) : e3.matrixWorld.multiplyMatrices(t2.matrixWorld, e3.matrix), e3.matrixWorldInverse.copy(e3.matrixWorld).invert();
       }
@@ -13953,8 +13953,8 @@ var EvioSim = (() => {
         W2(N2, i2);
         for (let e4 = 0; e4 < r3.length; e4++) W2(r3[e4], i2);
         2 === r3.length ? (function(e4, t3, n5) {
-          H2.setFromMatrixPosition(t3.matrixWorld), V2.setFromMatrixPosition(n5.matrixWorld);
-          const i3 = H2.distanceTo(V2), r4 = t3.projectionMatrix.elements, a3 = n5.projectionMatrix.elements, o3 = r4[14] / (r4[10] - 1), s3 = r4[14] / (r4[10] + 1), l3 = (r4[9] + 1) / r4[5], c3 = (r4[9] - 1) / r4[5], d3 = (r4[8] - 1) / r4[0], u3 = (a3[8] + 1) / a3[0], f3 = o3 * d3, p3 = o3 * u3, m3 = i3 / (-d3 + u3), h3 = m3 * -d3;
+          H3.setFromMatrixPosition(t3.matrixWorld), V2.setFromMatrixPosition(n5.matrixWorld);
+          const i3 = H3.distanceTo(V2), r4 = t3.projectionMatrix.elements, a3 = n5.projectionMatrix.elements, o3 = r4[14] / (r4[10] - 1), s3 = r4[14] / (r4[10] + 1), l3 = (r4[9] + 1) / r4[5], c3 = (r4[9] - 1) / r4[5], d3 = (r4[8] - 1) / r4[0], u3 = (a3[8] + 1) / a3[0], f3 = o3 * d3, p3 = o3 * u3, m3 = i3 / (-d3 + u3), h3 = m3 * -d3;
           if (t3.matrixWorld.decompose(e4.position, e4.quaternion, e4.scale), e4.translateX(h3), e4.translateZ(m3), e4.matrixWorld.compose(e4.position, e4.quaternion, e4.scale), e4.matrixWorldInverse.copy(e4.matrixWorld).invert(), -1 === r4[10]) e4.projectionMatrix.copy(t3.projectionMatrix), e4.projectionMatrixInverse.copy(t3.projectionMatrixInverse);
           else {
             const t4 = o3 + m3, n6 = s3 + m3, r5 = f3 - h3, a4 = p3 + (i3 - h3), d4 = l3 * s3 / n6 * t4, u4 = c3 * s3 / n6 * t4;
@@ -13982,7 +13982,7 @@ var EvioSim = (() => {
       k2.setAnimationLoop(function(t2, n4) {
         if (u2 = n4.getViewerPose(d2 || s2), h2 = n4, null !== u2) {
           const t3 = u2.views;
-          null !== m2 && (e2.setRenderTargetFramebuffer(A2, m2.framebuffer), e2.setRenderTarget(A2));
+          null !== m2 && (e2.setRenderTargetFramebuffer(A3, m2.framebuffer), e2.setRenderTarget(A3));
           let n5 = false;
           t3.length !== N2.cameras.length && (N2.cameras.length = 0, n5 = true);
           for (let i3 = 0; i3 < t3.length; i3++) {
@@ -13991,7 +13991,7 @@ var EvioSim = (() => {
             if (null !== m2) a3 = m2.getViewport(r3);
             else {
               const t4 = f2.getViewSubImage(p2, r3);
-              a3 = t4.viewport, 0 === i3 && (e2.setRenderTargetTextures(A2, t4.colorTexture, t4.depthStencilTexture), e2.setRenderTarget(A2));
+              a3 = t4.viewport, 0 === i3 && (e2.setRenderTargetTextures(A3, t4.colorTexture, t4.depthStencilTexture), e2.setRenderTarget(A3));
             }
             let o3 = w2[i3];
             void 0 === o3 && (o3 = new iu(), o3.layers.enable(i3), o3.viewport = new Js(), w2[i3] = o3), o3.matrix.fromArray(r3.transform.matrix), o3.matrix.decompose(o3.position, o3.quaternion, o3.scale), o3.projectionMatrix.fromArray(r3.projectionMatrix), o3.projectionMatrixInverse.copy(o3.projectionMatrix).invert(), o3.viewport.set(a3.x, a3.y, a3.width, a3.height), 0 === i3 && (N2.matrix.copy(o3.matrix), N2.matrix.decompose(N2.position, N2.quaternion, N2.scale)), true === n5 && N2.cameras.push(o3);
@@ -14174,13 +14174,13 @@ var EvioSim = (() => {
         if ("undefined" != typeof WebGLRenderingContext && r2 instanceof WebGLRenderingContext) throw new Error("THREE.WebGLRenderer: WebGL 1 is not supported since r163.");
         M2 = r2.getContextAttributes().alpha;
       } else M2 = s2;
-      const x2 = T2, A2 = /* @__PURE__ */ new Set([Gt, Ht, Xt]), R2 = /* @__PURE__ */ new Set([zt, Ot, Bt, Et, Nt, Vt]), b2 = new Uint32Array(4), C2 = new Int32Array(4), P2 = new Ts();
+      const x2 = T2, A3 = /* @__PURE__ */ new Set([Gt, Ht, Xt]), R2 = /* @__PURE__ */ new Set([zt, Ot, Bt, Et, Nt, Vt]), b2 = new Uint32Array(4), C2 = new Int32Array(4), P2 = new Ts();
       let U2 = null, w2 = null;
       const N2 = [], y2 = [];
       let F2 = null;
       this.domElement = t2, this.debug = { checkShaderErrors: true, onShaderError: null }, this.autoClear = true, this.autoClearColor = true, this.autoClearDepth = true, this.autoClearStencil = true, this.sortObjects = true, this.clippingPlanes = [], this.localClippingEnabled = false, this.toneMapping = Q, this.toneMappingExposure = 1, this.transmissionResolutionScale = 1;
       const G2 = this;
-      let H2 = false, V2 = null;
+      let H3 = false, V2 = null;
       this._outputColorSpace = ei;
       let W2 = 0, z2 = 0, k2 = null, X2 = -1, Y2 = null;
       const q2 = new Js(), j2 = new Js();
@@ -14215,10 +14215,10 @@ var EvioSim = (() => {
       Xe2(), x2 !== zt && (F2 = new Ei2(x2, t2.width, t2.height, a2, o2));
       const Ke2 = new Ta2(G2, ze2);
       function Ye2(e3) {
-        e3.preventDefault(), rs("WebGLRenderer: Context Lost."), H2 = true;
+        e3.preventDefault(), rs("WebGLRenderer: Context Lost."), H3 = true;
       }
       function qe2() {
-        rs("WebGLRenderer: Context Restored."), H2 = false;
+        rs("WebGLRenderer: Context Restored."), H3 = false;
         const e3 = Te2.autoReset, t3 = ye2.enabled, n3 = ye2.autoUpdate, i2 = ye2.needsUpdate, r3 = ye2.type;
         Xe2(), Te2.autoReset = e3, ye2.enabled = t3, ye2.autoUpdate = n3, ye2.needsUpdate = i2, ye2.type = r3;
       }
@@ -14303,7 +14303,7 @@ var EvioSim = (() => {
           let e4 = false;
           if (null !== k2) {
             const t4 = k2.texture.format;
-            e4 = A2.has(t4);
+            e4 = A3.has(t4);
           }
           if (e4) {
             const e5 = k2.texture.type, t4 = R2.has(e5), n4 = Oe2.getClearColor(), i3 = Oe2.getClearAlpha(), r3 = n4.r, a3 = n4.g, o3 = n4.b;
@@ -14338,9 +14338,9 @@ var EvioSim = (() => {
           i3.version === S2.__version ? S2.needsLights && S2.lightsStateVersion !== T3.state.version || S2.outputColorSpace !== s4 || r4.isBatchedMesh && false === S2.batching ? M3 = true : r4.isBatchedMesh || true !== S2.batching ? r4.isBatchedMesh && true === S2.batchingColor && null === r4.colorTexture || r4.isBatchedMesh && false === S2.batchingColor && null !== r4.colorTexture || r4.isInstancedMesh && false === S2.instancing ? M3 = true : r4.isInstancedMesh || true !== S2.instancing ? r4.isSkinnedMesh && false === S2.skinning ? M3 = true : r4.isSkinnedMesh || true !== S2.skinning ? r4.isInstancedMesh && true === S2.instancingColor && null === r4.instanceColor || r4.isInstancedMesh && false === S2.instancingColor && null !== r4.instanceColor || r4.isInstancedMesh && true === S2.instancingMorph && null === r4.morphTexture || r4.isInstancedMesh && false === S2.instancingMorph && null !== r4.morphTexture || S2.envMap !== c3 || true === i3.fog && S2.fog !== a4 ? M3 = true : void 0 === S2.numClippingPlanes || S2.numClippingPlanes === Ne2.numPlanes && S2.numIntersection === Ne2.numIntersection ? (S2.vertexAlphas !== d4 || S2.vertexTangents !== u3 || S2.morphTargets !== p4 || S2.morphNormals !== m4 || S2.morphColors !== h3 || S2.toneMapping !== _4 || S2.morphTargetsCount !== v2 || !!S2.lightProbeGrid != w2.state.lightProbeGridArray.length > 0) && (M3 = true) : M3 = true : M3 = true : M3 = true : M3 = true : (M3 = true, S2.__version = i3.version);
           let x3 = S2.currentProgram;
           true === M3 && (x3 = st2(i3, t4, r4), V2 && i3.isNodeMaterial && V2.onUpdateProgram(i3, x3, S2));
-          let A3 = false, R3 = false, b3 = false;
+          let A4 = false, R3 = false, b3 = false;
           const C3 = x3.getUniforms(), U3 = S2.uniforms;
-          Ee2.useProgram(x3.program) && (A3 = true, R3 = true, b3 = true);
+          Ee2.useProgram(x3.program) && (A4 = true, R3 = true, b3 = true);
           i3.id !== X2 && (X2 = i3.id, R3 = true);
           if (S2.needsLights) {
             const e5 = (function(e6, t5) {
@@ -14355,7 +14355,7 @@ var EvioSim = (() => {
             })(w2.state.lightProbeGridArray, r4);
             S2.lightProbeGrid !== e5 && (S2.lightProbeGrid = e5, R3 = true);
           }
-          if (A3 || Y2 !== e4) {
+          if (A4 || Y2 !== e4) {
             Ee2.buffers.depth.getReversed() && true !== e4.reversedDepth && (e4._reversedDepth = true, e4.updateProjectionMatrix()), C3.setValue(ze2, "projectionMatrix", e4.projectionMatrix), C3.setValue(ze2, "viewMatrix", e4.matrixWorldInverse);
             const t5 = C3.map.cameraPosition;
             void 0 !== t5 && t5.setValue(ze2, ue2.setFromMatrixPosition(e4.matrixWorld)), ve2.logarithmicDepthBuffer && C3.setValue(ze2, "logDepthBufFC", 2 / (Math.log(e4.far + 1) / Math.LN2)), (i3.isMeshPhongMaterial || i3.isMeshToonMaterial || i3.isMeshLambertMaterial || i3.isMeshBasicMaterial || i3.isMeshStandardMaterial || i3.isShaderMaterial) && C3.setValue(ze2, "isOrthographic", true === e4.isOrthographicCamera), Y2 !== e4 && (Y2 = e4, R3 = true, b3 = true);
@@ -14556,7 +14556,7 @@ var EvioSim = (() => {
         Qe2 = e3, Ke2.setAnimationLoop(e3), null === e3 ? tt2.stop() : tt2.start();
       }, Ke2.addEventListener("sessionstart", Je2), Ke2.addEventListener("sessionend", et2), this.render = function(e3, t3) {
         if (void 0 !== t3 && true !== t3.isCamera) return void os("WebGLRenderer.render: camera is not an instance of THREE.Camera.");
-        if (true === H2) return;
+        if (true === H3) return;
         null !== V2 && V2.renderStart(e3, t3);
         const n3 = true === Ke2.enabled && true === Ke2.isPresenting, i2 = null !== F2 && (null === k2 || n3) && F2.begin(G2, k2);
         if (true === e3.matrixWorldAutoUpdate && e3.updateMatrixWorld(), null === t3.parent && true === t3.matrixWorldAutoUpdate && t3.updateMatrixWorld(), true !== Ke2.enabled || true !== Ke2.isPresenting || null !== F2 && false !== F2.isCompositing() || (true === Ke2.cameraAutoUpdate && Ke2.updateCamera(t3), t3 = Ke2.getCamera()), true === e3.isScene && e3.onBeforeRender(G2, e3, t3, k2), w2 = Ie2.get(e3, y2.length), w2.init(t3), w2.state.textureUnits = xe2.getTextureUnits(), y2.push(w2), de2.multiplyMatrices(t3.projectionMatrix, t3.matrixWorldInverse), se2.setFromProjectionMatrix(de2, Wi, t3.reversedDepth), ce2 = this.localClippingEnabled, le2 = Ne2.init(this.clippingPlanes, ce2), U2 = we2.get(e3, N2.length), U2.init(), N2.push(U2), true === Ke2.enabled && true === Ke2.isPresenting) {
@@ -14682,16 +14682,16 @@ var EvioSim = (() => {
         t3.isData3DTexture ? (xe2.setTexture3D(t3, 0), v2 = ze2.TEXTURE_3D) : t3.isDataArrayTexture || t3.isCompressedArrayTexture ? (xe2.setTexture2DArray(t3, 0), v2 = ze2.TEXTURE_2D_ARRAY) : (xe2.setTexture2D(t3, 0), v2 = ze2.TEXTURE_2D), Ee2.activeTexture(ze2.TEXTURE0), Ee2.pixelStorei(ze2.UNPACK_FLIP_Y_WEBGL, t3.flipY), Ee2.pixelStorei(ze2.UNPACK_PREMULTIPLY_ALPHA_WEBGL, t3.premultiplyAlpha), Ee2.pixelStorei(ze2.UNPACK_ALIGNMENT, t3.unpackAlignment);
         const E2 = Ee2.getParameter(ze2.UNPACK_ROW_LENGTH), S2 = Ee2.getParameter(ze2.UNPACK_IMAGE_HEIGHT), T3 = Ee2.getParameter(ze2.UNPACK_SKIP_PIXELS), M3 = Ee2.getParameter(ze2.UNPACK_SKIP_ROWS), x3 = Ee2.getParameter(ze2.UNPACK_SKIP_IMAGES);
         Ee2.pixelStorei(ze2.UNPACK_ROW_LENGTH, h2.width), Ee2.pixelStorei(ze2.UNPACK_IMAGE_HEIGHT, h2.height), Ee2.pixelStorei(ze2.UNPACK_SKIP_PIXELS, c2), Ee2.pixelStorei(ze2.UNPACK_SKIP_ROWS, d3), Ee2.pixelStorei(ze2.UNPACK_SKIP_IMAGES, u2);
-        const A3 = e3.isDataArrayTexture || e3.isData3DTexture, R3 = t3.isDataArrayTexture || t3.isData3DTexture;
+        const A4 = e3.isDataArrayTexture || e3.isData3DTexture, R3 = t3.isDataArrayTexture || t3.isData3DTexture;
         if (e3.isDepthTexture) {
           const n4 = Me2.get(e3), i3 = Me2.get(t3), h3 = Me2.get(n4.__renderTarget), _4 = Me2.get(i3.__renderTarget);
           Ee2.bindFramebuffer(ze2.READ_FRAMEBUFFER, h3.__webglFramebuffer), Ee2.bindFramebuffer(ze2.DRAW_FRAMEBUFFER, _4.__webglFramebuffer);
-          for (let n5 = 0; n5 < l3; n5++) A3 && (ze2.framebufferTextureLayer(ze2.READ_FRAMEBUFFER, ze2.COLOR_ATTACHMENT0, Me2.get(e3).__webglTexture, r3, u2 + n5), ze2.framebufferTextureLayer(ze2.DRAW_FRAMEBUFFER, ze2.COLOR_ATTACHMENT0, Me2.get(t3).__webglTexture, a3, m3 + n5)), ze2.blitFramebuffer(c2, d3, o3, s3, f2, p3, o3, s3, ze2.DEPTH_BUFFER_BIT, ze2.NEAREST);
+          for (let n5 = 0; n5 < l3; n5++) A4 && (ze2.framebufferTextureLayer(ze2.READ_FRAMEBUFFER, ze2.COLOR_ATTACHMENT0, Me2.get(e3).__webglTexture, r3, u2 + n5), ze2.framebufferTextureLayer(ze2.DRAW_FRAMEBUFFER, ze2.COLOR_ATTACHMENT0, Me2.get(t3).__webglTexture, a3, m3 + n5)), ze2.blitFramebuffer(c2, d3, o3, s3, f2, p3, o3, s3, ze2.DEPTH_BUFFER_BIT, ze2.NEAREST);
           Ee2.bindFramebuffer(ze2.READ_FRAMEBUFFER, null), Ee2.bindFramebuffer(ze2.DRAW_FRAMEBUFFER, null);
         } else if (0 !== r3 || e3.isRenderTargetTexture || Me2.has(e3)) {
           const n4 = Me2.get(e3), i3 = Me2.get(t3);
           Ee2.bindFramebuffer(ze2.READ_FRAMEBUFFER, ut2), Ee2.bindFramebuffer(ze2.DRAW_FRAMEBUFFER, ft2);
-          for (let e4 = 0; e4 < l3; e4++) A3 ? ze2.framebufferTextureLayer(ze2.READ_FRAMEBUFFER, ze2.COLOR_ATTACHMENT0, n4.__webglTexture, r3, u2 + e4) : ze2.framebufferTexture2D(ze2.READ_FRAMEBUFFER, ze2.COLOR_ATTACHMENT0, ze2.TEXTURE_2D, n4.__webglTexture, r3), R3 ? ze2.framebufferTextureLayer(ze2.DRAW_FRAMEBUFFER, ze2.COLOR_ATTACHMENT0, i3.__webglTexture, a3, m3 + e4) : ze2.framebufferTexture2D(ze2.DRAW_FRAMEBUFFER, ze2.COLOR_ATTACHMENT0, ze2.TEXTURE_2D, i3.__webglTexture, a3), 0 !== r3 ? ze2.blitFramebuffer(c2, d3, o3, s3, f2, p3, o3, s3, ze2.COLOR_BUFFER_BIT, ze2.NEAREST) : R3 ? ze2.copyTexSubImage3D(v2, a3, f2, p3, m3 + e4, c2, d3, o3, s3) : ze2.copyTexSubImage2D(v2, a3, f2, p3, c2, d3, o3, s3);
+          for (let e4 = 0; e4 < l3; e4++) A4 ? ze2.framebufferTextureLayer(ze2.READ_FRAMEBUFFER, ze2.COLOR_ATTACHMENT0, n4.__webglTexture, r3, u2 + e4) : ze2.framebufferTexture2D(ze2.READ_FRAMEBUFFER, ze2.COLOR_ATTACHMENT0, ze2.TEXTURE_2D, n4.__webglTexture, r3), R3 ? ze2.framebufferTextureLayer(ze2.DRAW_FRAMEBUFFER, ze2.COLOR_ATTACHMENT0, i3.__webglTexture, a3, m3 + e4) : ze2.framebufferTexture2D(ze2.DRAW_FRAMEBUFFER, ze2.COLOR_ATTACHMENT0, ze2.TEXTURE_2D, i3.__webglTexture, a3), 0 !== r3 ? ze2.blitFramebuffer(c2, d3, o3, s3, f2, p3, o3, s3, ze2.COLOR_BUFFER_BIT, ze2.NEAREST) : R3 ? ze2.copyTexSubImage3D(v2, a3, f2, p3, m3 + e4, c2, d3, o3, s3) : ze2.copyTexSubImage2D(v2, a3, f2, p3, c2, d3, o3, s3);
           Ee2.bindFramebuffer(ze2.READ_FRAMEBUFFER, null), Ee2.bindFramebuffer(ze2.DRAW_FRAMEBUFFER, null);
         } else R3 ? e3.isDataTexture || e3.isData3DTexture ? ze2.texSubImage3D(v2, a3, f2, p3, m3, o3, s3, l3, _3, g3, h2.data) : t3.isCompressedArrayTexture ? ze2.compressedTexSubImage3D(v2, a3, f2, p3, m3, o3, s3, l3, _3, h2.data) : ze2.texSubImage3D(v2, a3, f2, p3, m3, o3, s3, l3, _3, g3, h2) : e3.isDataTexture ? ze2.texSubImage2D(ze2.TEXTURE_2D, a3, f2, p3, o3, s3, _3, g3, h2.data) : e3.isCompressedTexture ? ze2.compressedTexSubImage2D(ze2.TEXTURE_2D, a3, f2, p3, h2.width, h2.height, _3, h2.data) : ze2.texSubImage2D(ze2.TEXTURE_2D, a3, f2, p3, o3, s3, _3, g3, h2);
         Ee2.pixelStorei(ze2.UNPACK_ROW_LENGTH, E2), Ee2.pixelStorei(ze2.UNPACK_IMAGE_HEIGHT, S2), Ee2.pixelStorei(ze2.UNPACK_SKIP_PIXELS, T3), Ee2.pixelStorei(ze2.UNPACK_SKIP_ROWS, M3), Ee2.pixelStorei(ze2.UNPACK_SKIP_IMAGES, x3), 0 === a3 && t3.generateMipmaps && ze2.generateMipmap(v2), Ee2.unbindTexture();
@@ -17076,15 +17076,15 @@ var EvioSim = (() => {
         for (0 === x2 ? (f2 = 0, g2 = 1 / 0) : w2 > v2 ? (f2 = 1, z2 += Math.floor(w2) - k2, g2 = (Math.floor(v2) + 1 - v2) * _2) : (f2 = -1, z2 += k2 - Math.floor(
           w2
         ), g2 = (v2 - Math.floor(v2)) * _2), 0 === _2 ? (m2 = 0, g2 = -1 / 0) : b2 > y2 ? (m2 = 1, z2 += Math.floor(b2) - j2, g2 -= (Math.floor(y2) + 1 - y2) * x2) : (m2 = -1, z2 += j2 - Math.floor(b2), g2 -= (y2 - Math.floor(y2)) * x2); z2 > 0; --z2) {
-          for (var q2 = k2, T2 = j2, S2 = this.Qse5d8i(r2.set(q2, T2)), M2 = S2[0], E2 = S2[1], A2 = [], P2 = 0; P2 < M2.length; ++P2) l2 && M2[P2].getNormal(o2).dot(
+          for (var q2 = k2, T2 = j2, S2 = this.Qse5d8i(r2.set(q2, T2)), M2 = S2[0], E2 = S2[1], A3 = [], P2 = 0; P2 < M2.length; ++P2) l2 && M2[P2].getNormal(o2).dot(
             t3
-          ) > 0 || (null === u2 || u2 & E2[P2]) && A2.push(M2[P2]);
+          ) > 0 || (null === u2 || u2 & E2[P2]) && A3.push(M2[P2]);
           if (Q2.push({
             Qwhpt3f: q2 * this.Qwe6zmw.x + this.Qv6wfw7.min.x,
             Qwhpysd: q2 * this.Qwe6zmw.x + this.Qv6wfw7.min.x + this.Qwe6zmw.x,
             Qwhpt3d: T2 * this.Qwe6zmw.z + this.Qv6wfw7.min.z,
             Qwhpysb: T2 * this.Qwe6zmw.z + this.Qv6wfw7.min.z + this.Qwe6zmw.z,
-            Quzr5wc: A2
+            Quzr5wc: A3
           }), g2 > 0 ? (j2 += m2, g2 -= x2) : (k2 += f2, g2 += _2), k2 < 0 || j2 < 0 || k2 >= this.Qa14w14 || j2 >= this.Qa14w14) break;
         }
         return Q2;
@@ -17158,8 +17158,8 @@ var EvioSim = (() => {
       for (b3 = 0; b3 < r3.length; ++b3) {
         var q3 = r3[b3];
         if (q3 !== o3) {
-          var T3, S3 = p2.copy(q3.Qdsukt4).addScaledVector(n3, q3.Q65nz0s), M3 = Q2.copy(q3.Qdsukt4).addScaledVector(n3, q3.Qyds2b3 - q3.Q65nz0s), E3 = f2, A3 = i3.distanceSqToSegment(S3, M3, E3);
-          if (!((T3 = p2.subVectors(E3, i3.origin).lengthSq()) > l3 || T3 > u3 || A3 > q3.Q65nz0s * q3.Q65nz0s))
+          var T3, S3 = p2.copy(q3.Qdsukt4).addScaledVector(n3, q3.Q65nz0s), M3 = Q2.copy(q3.Qdsukt4).addScaledVector(n3, q3.Qyds2b3 - q3.Q65nz0s), E3 = f2, A4 = i3.distanceSqToSegment(S3, M3, E3);
+          if (!((T3 = p2.subVectors(E3, i3.origin).lengthSq()) > l3 || T3 > u3 || A4 > q3.Q65nz0s * q3.Q65nz0s))
             if (void 0 !== q3.Qavi8hn && q3.Qavi8hn > 0) {
               var P3 = x2(q3.Qyds2b3, q3.Q65nz0s, q3.Qavi8hn, q3.Qieq3f3 * q3.Qyds2b3);
               w2.center.copy(q3.Qdsukt4).addScaledVector(n3, q3.Qyds2b3 - q3.Qavi8hn), w2.radius = q3.Qavi8hn;
@@ -17185,7 +17185,7 @@ var EvioSim = (() => {
     }, x2 = function(e3, t3, n4, i3) {
       var a3 = i3 > n4 ? n4 : Math.sqrt(Math.pow(n4, 2) - Math.pow(n4 - i3, 2));
       return e3 - i3 + (t3 - Math.sqrt(Math.pow(t3, 2) - Math.pow(a3, 2)));
-    }, _2 = new Ts(), k2 = new Ts(), j2 = new Ts(), z2 = new Ts(), q2 = new Ts(), T2 = new Ts(), S2 = new Qr(), M2 = new wa(), E2 = new wa(new Ts(), i2), A2 = new r2(), P2 = new a2(), L2 = (function() {
+    }, _2 = new Ts(), k2 = new Ts(), j2 = new Ts(), z2 = new Ts(), q2 = new Ts(), T2 = new Ts(), S2 = new Qr(), M2 = new wa(), E2 = new wa(new Ts(), i2), A3 = new r2(), P2 = new a2(), L2 = (function() {
       function e3(e4, t3, n4) {
         this.Qu9lnvy = n4, void 0 === this.Qu9lnvy.Qxoxfgm && (this.Qu9lnvy.Qxoxfgm = 1), void 0 === this.Qu9lnvy.Qb5sov2 && (this.Qu9lnvy.Qb5sov2 = 0), this.Qgk5qsb = new mb.Qa6agql(e4, t3.Qz4qvqr, t3.Q9w0avo, t3.Qsixlcj), this.Q5s514g = new mb.Qa6agql(e4, t3.Qz4qvqr, t3.Qrgarat, t3.Qoxw07g), this.Q34q8sy = new mb.Qa6agql(e4, t3.Qz4qvqr, t3.Qwpiiux, t3.Qjoo8nc), this.Q684yvr = new r2();
       }
@@ -17226,13 +17226,13 @@ var EvioSim = (() => {
         var h3 = t3.y < 0 ? -t3.y : 0;
         S2.makeEmpty(), S2.expandByPoint(e4.Qdsukt4), S2.expandByPoint(c3), S2.min.y -= r3, S2.max.y += e4.Qegacu4 + h3, S2.min.x -= e4.Quwa9s1, S2.max.x += e4.Quwa9s1, S2.min.z -= e4.Quwa9s1, S2.max.z += e4.Quwa9s1;
         var p3 = this.Q5s514g.Quu7dby(S2, null, e4.Qgxao7i), Q3 = this.Q34q8sy.Quu7dby(S2, t3, e4.Qgxao7i);
-        E2.origin.copy(c3), E2.origin.addScaledVector(n3, e4.Qegacu4 + h3), b2(A2, [{
+        E2.origin.copy(c3), E2.origin.addScaledVector(n3, e4.Qegacu4 + h3), b2(A3, [{
           Qwhpt3f: -1 / 0,
           Qwhpt3d: -1 / 0,
           Qwhpysd: 1 / 0,
           Qwhpysb: 1 / 0,
           Quzr5wc: p3
-        }], E2, e4.Qegacu4 + r3 + h3, [], null), A2.Qqg4490 ? (c3.copy(A2.Qkmv4ic), e4.Q9t2fit = true, e4.Q5qhxmr.copy(A2.Q1cpx11)) : e4.Q9t2fit = false, e4.Q75po1r = false;
+        }], E2, e4.Qegacu4 + r3 + h3, [], null), A3.Qqg4490 ? (c3.copy(A3.Qkmv4ic), e4.Q9t2fit = true, e4.Q5qhxmr.copy(A3.Q1cpx11)) : e4.Q9t2fit = false, e4.Q75po1r = false;
         var f3 = q2.copy(e4.Qdsukt4), m3 = this.Qu9lnvy.Qb5sov2 + e4.Quwa9s1;
         if (f3.y += m3, c3.y += m3, P2.Qcqyr5s(), d2(P2, Q3, f3, c3, e4.Quwa9s1, i3, e4, a3, false, 0, false, 1), P2.Qqg4490 && (e4.Q75po1r = true, e4.Qcn3s8w.copy(P2.Q1cpx11)), e4.Qegacu4 - this.Qu9lnvy.Qb5sov2 > 2.1 * e4.Quwa9s1) {
           for (var g3 = e4.Qegacu4 - e4.Quwa9s1 - e4.Quwa9s1 - this.Qu9lnvy.Qb5sov2, v3 = 0; v3 < P2.Qmgtrc1.length; ++v3) P2.Qmgtrc1[v3].Qrjq3dq = true;
@@ -17502,7 +17502,7 @@ var EvioSim = (() => {
           }, M2 = b3);
         }
         y3 && (o3 = Mh2.Q4b9iia.Qhph812), l3 = null != l3 ? l3 : (0, t2.Qfgt6h0)();
-        var A2 = {
+        var A3 = {
           Q7q6byi: n4,
           Qcqsihe: c3,
           Qyxhj60: p3,
@@ -17610,7 +17610,7 @@ var EvioSim = (() => {
           Qqg423d: null != x3 ? x3 : Mh2.Q4b9iia.Qakksdh,
           Qgir87n: 1
         };
-        return e3.Qgoh423(n4), A2;
+        return e3.Qgoh423(n4), A3;
       },
       Qx1e94d: function() {
         return {
@@ -17784,7 +17784,7 @@ var EvioSim = (() => {
           if (r3.Qq7zdfv <= 0) return r3.Qq7zdfv = 0, void (r3.Qpjho15 = 1);
         }
         if (!(r3.Qpjho15 > 0 || r3.Qq7zdfv <= 0)) {
-          var M2 = r3.Q4vkuy3, E2 = r3.Qa97ftv, A2 = r3.Q3scgc;
+          var M2 = r3.Q4vkuy3, E2 = r3.Qa97ftv, A3 = r3.Q3scgc;
           if (void 0 !== S2 && S2.isBomb && q2.Q38tgef.has(5) && void 0 !== j2 && null === e3.Q3e7ruw) {
             if (r3.Qy9vl7a >= 0 && j2.Qqw6jph[r3.Qy9vl7a].Qdsukt4.distanceTo(r3.Qdsukt4) <= Mh2.Q4b9iia.Ql8z7s7) r3.Qa97ftv++;
             else {
@@ -17836,16 +17836,16 @@ var EvioSim = (() => {
           }
           if (z2)
             for (var D2 in void 0 !== x3.regenXTicksAfterKill && r3.Qezc1on === Math.round(x3.regenXTicksAfterKill / e3.Qsvkg5s.Qq5sl76) && (r3.Q13f0sb = true), r3.Qq7zdfv < r3.Qz8l93a.Qtgt1xt && !r3.Qqw6dra && (!r3.Q12c3of || x3.isInfection) && (r3.Qpgzeeg > (r3.Qlmde40 ? Mh2.Q4b9iia.Qqqnzg1 : Mh2.Q4b9iia.Qmu3ptg) / e3.Qsvkg5s.Qq5sl76 && !x3.noHealthRegen || r3.Q13f0sb) ? r3.Qq7zdfv = Math.min(r3.Qz8l93a.Qtgt1xt, r3.Qq7zdfv + Mh2.Q4b9iia.Qewwuid * e3.Qsvkg5s.Qq5sl76) : r3.Q13f0sb = false, r3.Qcvnlvz) r3.Qcvnlvz[D2] < d3 && delete r3.Qcvnlvz[D2];
-          var B2 = r3.Q9t2fit;
-          if (g2(e3.Qsvkg5s, r3, s3, c3, h3, e3, r3.Q4vkuy3 > M2 || r3.Qa97ftv > E2 || r3.Q3scgc > A2, x3, p3), true !== x3.disableMapTeleporters) {
+          var B3 = r3.Q9t2fit;
+          if (g2(e3.Qsvkg5s, r3, s3, c3, h3, e3, r3.Q4vkuy3 > M2 || r3.Qa97ftv > E2 || r3.Q3scgc > A3, x3, p3), true !== x3.disableMapTeleporters) {
             var U2 = v2(r3, m3);
             if (U2 !== r3.Qu5q59u && (r3.Qu5q59u = U2, U2 >= 0)) {
-              var H2 = m3[U2];
-              if (0 === H2.Qrtt124.length) {
-                var V2 = H2.Qcnqzx4[Math.floor((0, Rh.Qvhp9hu)(r3.Qdsukt4.x.toString()) * H2.Qcnqzx4.length)];
+              var H3 = m3[U2];
+              if (0 === H3.Qrtt124.length) {
+                var V2 = H3.Qcnqzx4[Math.floor((0, Rh.Qvhp9hu)(r3.Qdsukt4.x.toString()) * H3.Qcnqzx4.length)];
                 if (V2 in m3) {
                   var W2 = m3[V2];
-                  x3.battleRoyale ? r3.Qdsukt4.y = r3.Qdsukt4.y + Mh2.Q4b9iia.Qa0zle3 : r3.Qdsukt4.copy(W2.Qdsukt4), r3.Qqg4go0 = W2.Qrmqlp + (r3.Qqg4go0 - H2.Qrmqlp) + Math.PI, r3.Qyaswvo.applyQuaternion(new As().setFromAxisAngle(i2, W2.Qrmqlp - H2.Qrmqlp + Math.PI)), r3.Qte59p5 = 1, r3.Qgxywsl = true, r3.Qu5q59u = V2, void 0 !== _3 && (_3[U2] = _3[V2] = d3);
+                  x3.battleRoyale ? r3.Qdsukt4.y = r3.Qdsukt4.y + Mh2.Q4b9iia.Qa0zle3 : r3.Qdsukt4.copy(W2.Qdsukt4), r3.Qqg4go0 = W2.Qrmqlp + (r3.Qqg4go0 - H3.Qrmqlp) + Math.PI, r3.Qyaswvo.applyQuaternion(new As().setFromAxisAngle(i2, W2.Qrmqlp - H3.Qrmqlp + Math.PI)), r3.Qte59p5 = 1, r3.Qgxywsl = true, r3.Qu5q59u = V2, void 0 !== _3 && (_3[U2] = _3[V2] = d3);
                 }
               } else r3.Qgxywsl = true;
             }
@@ -17863,7 +17863,7 @@ var EvioSim = (() => {
             }
           null !== f3 && Math.sqrt(Math.pow(f3.Qnuzpvo.x - r3.Qdsukt4.x, 2) + Math.pow(f3.Qnuzpvo.z - r3.Qdsukt4.z, 2)) > f3.Quwa9s1 && t2.Q2cwf0f.Qgjcyeb(e3, n4, a3, r3, Q3, h3, x3), void 0 !== k3 && k3.distanceTo(r3.Qdsukt4) < Mh2.Q4b9iia.Qxajplz && t2.Q2cwf0f.Qgjcyeb(e3, n4, a3, r3, Q3, h3, x3), void 0 !== k3 && r3.Qdsukt4.y > k3.y + 40 && (X2 = t2.Q2cwf0f.Q2ngzid(e3, n4, a3, r3, "", 999999, null, !z2, r3, h3, x3), null !== Q3 && null !== X2 && X2.forEach((function(e4) {
             return Q3[e4.Q7q6byi] = e4;
-          }))), r3.Qcqglqd !== r3.Qte59p5 && h3.Qnkcj62(r3.Qdsukt4, r3.Qcqglqd) && (r3.Qte59p5 = r3.Qcqglqd), t2.Q2cwf0f.Qpampds(e3, r3, B2, x3, p3, z2);
+          }))), r3.Qcqglqd !== r3.Qte59p5 && h3.Qnkcj62(r3.Qdsukt4, r3.Qcqglqd) && (r3.Qte59p5 = r3.Qcqglqd), t2.Q2cwf0f.Qpampds(e3, r3, B3, x3, p3, z2);
         }
       },
       Qpampds: function(e3, n4, i3, a3, o3, s3) {
@@ -17909,8 +17909,8 @@ var EvioSim = (() => {
       n4.Q2r3ysn = !!y3.Q38tgef.has(8) && n4.Q9t2fit;
       var j2 = n4.Qz8l93a.Q6o3kdb * (n4.Qgk2mcg && n4.Qslw9vf !== Mh2.Q4b9iia.Qbftev6 ? Mh2.Q4b9iia.Qaezxaf : 1), z2 = (0, Oh2.Qavuxqk)(m2, n4.Qqg4go0, 0), q2 = u2.copy(Oh2.Qjkirpd.Qj1vml2).applyQuaternion(z2), T2 = c2.copy(Oh2.Qjkirpd.Qd92z4j).applyQuaternion(z2), S2 = h2.set(0, 0, 0);
       l3 || (y3.Q38tgef.has(0) && S2.addScaledVector(q2, 1), y3.Q38tgef.has(1) && S2.addScaledVector(q2, -1), y3.Q38tgef.has(2) && S2.addScaledVector(T2, -1), y3.Q38tgef.has(3) && S2.addScaledVector(T2, 1)), !n4.Q9t2fit && S2.lengthSq() < 1e-3 && (S2.x = n4.Qyaswvo.x, S2.z = n4.Qyaswvo.z), S2.setLength(5);
-      var M2 = y3.Q38tgef.has(0), E2 = y3.Q38tgef.has(2), A2 = y3.Q38tgef.has(3);
-      y3.Q38tgef.has(7) && M2 && (!E2 || !A2) && (n4.Q2xg3ev || n4.Qwhpz0q > 0.15) && n4.Qwhpz0q > 0 && !n4.Q2r3ysn && !n4.Qgk2mcg && S2.length() > 1e-4 && (4 !== o3.Qbu40n9 || !g3.noJumpAndSprintWhileWaiting) && _2(n4, v3) ? (n4.Qwhpz0q -= "Mayhem" === g3.name ? 0 : n4.Qz8l93a.Qbypopp * e3.Qq5sl76, n4.Q2xg3ev = true, n4.Qcdx4mh = false) : n4.Q2xg3ev = false, n4.Q2r3ysn && (j2 *= Mh2.Q4b9iia.Q4jg62a, n4.Qcdx4mh = false);
+      var M2 = y3.Q38tgef.has(0), E2 = y3.Q38tgef.has(2), A3 = y3.Q38tgef.has(3);
+      y3.Q38tgef.has(7) && M2 && (!E2 || !A3) && (n4.Q2xg3ev || n4.Qwhpz0q > 0.15) && n4.Qwhpz0q > 0 && !n4.Q2r3ysn && !n4.Qgk2mcg && S2.length() > 1e-4 && (4 !== o3.Qbu40n9 || !g3.noJumpAndSprintWhileWaiting) && _2(n4, v3) ? (n4.Qwhpz0q -= "Mayhem" === g3.name ? 0 : n4.Qz8l93a.Qbypopp * e3.Qq5sl76, n4.Q2xg3ev = true, n4.Qcdx4mh = false) : n4.Q2xg3ev = false, n4.Q2r3ysn && (j2 *= Mh2.Q4b9iia.Q4jg62a, n4.Qcdx4mh = false);
       var P2 = Math.sqrt(n4.Qyaswvo.x * n4.Qyaswvo.x + n4.Qyaswvo.z * n4.Qyaswvo.z);
       if (n4.Q2xg3ev) {
         var L2 = Mh2.Q4b9iia.Qi19vt9;
@@ -17932,23 +17932,23 @@ var EvioSim = (() => {
       n4.Qyaswvo.y = N2;
       var I2 = n4.Qac6dfa, F2 = !l3 && y3.Qkovvb8.has(4) && (4 !== o3.Qbu40n9 || !g3.noJumpAndSprintWhileWaiting);
       if (F2) {
-        var D2 = n4.Qlmde40 ? Mh2.Qqc6bor.Qludabe : void 0 !== g3.maxJumps ? g3.maxJumps : n4.Qz8l93a.Q7v2lyo, B2 = n4.Qz8l93a.Qfh4lso * x2(n4, v3);
-        n4.Q9t2fit ? (n4.Qyaswvo.y = B2, n4.Qezbnmf = 0, n4.Q9t2fit = false, n4.Qac6dfa = 1) : n4.Qac6dfa < D2 && (n4.Qyaswvo.y = B2, n4.Qezbnmf = 0, n4.Qac6dfa++), n4.Qcdx4mh = false, n4.Q2r3ysn = false;
+        var D2 = n4.Qlmde40 ? Mh2.Qqc6bor.Qludabe : void 0 !== g3.maxJumps ? g3.maxJumps : n4.Qz8l93a.Q7v2lyo, B3 = n4.Qz8l93a.Qfh4lso * x2(n4, v3);
+        n4.Q9t2fit ? (n4.Qyaswvo.y = B3, n4.Qezbnmf = 0, n4.Q9t2fit = false, n4.Qac6dfa = 1) : n4.Qac6dfa < D2 && (n4.Qyaswvo.y = B3, n4.Qezbnmf = 0, n4.Qac6dfa++), n4.Qcdx4mh = false, n4.Q2r3ysn = false;
       }
       n4.Qyaswvo.y -= e3.Qn0kxxb * e3.Qq5sl76 * (1 - 0.97 * C2), n4.Qyaswvo.y < -Mh2.Q4b9iia.Qldo02b / o3.Qsvkg5s.Qq5sl76 * e3.Qq5sl76 && (n4.Qyaswvo.y = -Mh2.Q4b9iia.Qldo02b / o3.Qsvkg5s.Qq5sl76 * e3.Qq5sl76);
       var U2 = false;
       if (y3.Qkovvb8.has(9) && !l3) {
-        var H2 = (0, ed2.Qvxae88)(Mh2.Q4b9iia.Qmhjo3z);
-        if (void 0 !== H2 && (0, ed2.Q94ze8t)(n4, H2, g3, v3)) {
+        var H3 = (0, ed2.Qvxae88)(Mh2.Q4b9iia.Qmhjo3z);
+        if (void 0 !== H3 && (0, ed2.Q94ze8t)(n4, H3, g3, v3)) {
           var V2 = (0, Oh2.Qdle1yl)(d2, n4.Qqg4go0, n4.Qcrzrpr);
           V2.multiplyScalar(n4.Qz8l93a.Qkrh1tv);
           var W2 = f2.copy(n4.Qdsukt4), G2 = r3.Qi9m618(W2, V2, p2);
-          n4.Qdsukt4.copy(G2), n4.Q9t2fit = false, n4.Qgxywsl = true, n4.Qctsdxd -= (0, ed2.Qai8iwi)(n4, H2, g3), U2 = true;
+          n4.Qdsukt4.copy(G2), n4.Q9t2fit = false, n4.Qgxywsl = true, n4.Qctsdxd -= (0, ed2.Qai8iwi)(n4, H3, g3), U2 = true;
         }
       }
       if (n4.Q1gkus6.set(0, 0, 0), !U2) {
         var X2 = r3.Qu9qtd(n4, n4.Qyaswvo.clone().multiplyScalar(e3.Qq5sl76), n4.Q9t2fit, n4.Q2r3ysn);
-        X2 && (X2.Q9t2fit || n4.Qcvoys2 || n4.Qyaswvo.subVectors(X2.Qdsukt4, n4.Qdsukt4).divideScalar(e3.Qq5sl76), n4.Qdsukt4.copy(X2.Qdsukt4), n4.Q9t2fit = X2.Q9t2fit, !X2.Q9t2fit && !k3 && X2.Q75po1r && F2) && (n4.Qac6dfa = I2, n4.Qezbnmf = 0, n4.Q1gkus6.copy(X2.Qcn3s8w), n4.Qyaswvo.sub(u2.copy(X2.Qcn3s8w).multiplyScalar(n4.Qyaswvo.dot(X2.Qcn3s8w))), n4.Qyaswvo.add(c2.copy(X2.Qcn3s8w).setLength(0.9)), B2 = n4.Qz8l93a.Qfh4lso * x2(n4, v3), n4.Qyaswvo.y = Math.min(1 * X2.Qcn3s8w.y + 1.1 * B2, 1.33 * B2), n4.Qcdx4mh = false, n4.Q2r3ysn = false);
+        X2 && (X2.Q9t2fit || n4.Qcvoys2 || n4.Qyaswvo.subVectors(X2.Qdsukt4, n4.Qdsukt4).divideScalar(e3.Qq5sl76), n4.Qdsukt4.copy(X2.Qdsukt4), n4.Q9t2fit = X2.Q9t2fit, !X2.Q9t2fit && !k3 && X2.Q75po1r && F2) && (n4.Qac6dfa = I2, n4.Qezbnmf = 0, n4.Q1gkus6.copy(X2.Qcn3s8w), n4.Qyaswvo.sub(u2.copy(X2.Qcn3s8w).multiplyScalar(n4.Qyaswvo.dot(X2.Qcn3s8w))), n4.Qyaswvo.add(c2.copy(X2.Qcn3s8w).setLength(0.9)), B3 = n4.Qz8l93a.Qfh4lso * x2(n4, v3), n4.Qyaswvo.y = Math.min(1 * X2.Qcn3s8w.y + 1.1 * B3, 1.33 * B3), n4.Qcdx4mh = false, n4.Q2r3ysn = false);
       }
       n4.Q9t2fit && (n4.Qyaswvo.y < -0.2 && (n4.Qv1setn = Math.max(n4.Qyaswvo.y, -1), n4.Qd2e7ku = 0), n4.Qac6dfa = 0, n4.Qyaswvo.y = 0), n4.Qdsukt4.equals(
         w3
@@ -21742,6 +21742,8 @@ var EvioSim = (() => {
   __export(settings_exports, {
     PRESETS: () => PRESETS,
     STORE_PATH: () => STORE_PATH,
+    UI_GROUPS: () => UI_GROUPS,
+    UI_MODES: () => UI_MODES,
     applyPreset: () => applyPreset,
     changeLog: () => changeLog,
     define: () => define,
@@ -21754,6 +21756,198 @@ var EvioSim = (() => {
     reset: () => reset,
     set: () => set
   });
+
+  // sim/settings_ui.js
+  var GROUPS = [
+    { id: "match", label: "Match", desc: "Round length, respawning and the map rotation." },
+    { id: "bots", label: "Bots", desc: "How many bots, how good, and what they may do." },
+    { id: "damage", label: "Damage & health", desc: "Damage, regeneration and fire rate." },
+    { id: "weapons", label: "Weapons & abilities", desc: "Weapon pickups, grenades and ability cooldowns." },
+    { id: "scoring", label: "Scoring", desc: "Points for kills." },
+    { id: "movement", label: "Movement", desc: "Gravity and movement feel." },
+    { id: "server", label: "Server", desc: "Players, connections and the lobby listing." },
+    { id: "host", label: "Extension host", desc: "Only when the lobby is hosted from the browser extension." },
+    { id: "shots", label: "Hit detection", desc: "Lag compensation, shot rays and hitboxes." },
+    { id: "netcode", label: "Netcode", desc: "Input buffering, prediction and what is sent each tick." }
+  ];
+  var MODES = [
+    { id: "deathmatch", label: "Deathmatch" },
+    { id: "team_deathmatch", label: "Team Deathmatch" },
+    { id: "swords", label: "Swords" },
+    { id: "sniper_shotgun", label: "Sniper Shotgun" },
+    { id: "survival", label: "Survival" }
+  ];
+  var B2 = "basic";
+  var A2 = "advanced";
+  var H2 = "hidden";
+  var META = {
+    // ── Match ──────────────────────────────────────────────────────────────────────────────────
+    gameMode: ["match", B2],
+    roundTicks: ["match", B2],
+    intermissionTicks: ["match", B2],
+    roundWaitTicks: ["match", B2],
+    respawnTicks: ["match", B2],
+    spawnProtectTicks: ["match", B2],
+    roundsEnabled: ["match", A2],
+    mapRotation: ["match", A2],
+    startupMap: ["match", A2],
+    clickToPlayJoin: ["match", A2],
+    lobbyIntentFallback: ["match", A2],
+    intermissionFreeze: ["match", A2],
+    fallDeathY: ["match", A2],
+    heldPlayerState: ["match", H2],
+    roundEndGameMode: ["match", H2],
+    swordOnly: ["match", H2],
+    // legacy: the Swords game mode replaces it
+    // ── Team deathmatch ────────────────────────────────────────────────────────────────────────
+    tdmKillsToWin: ["match", B2, ["team_deathmatch"]],
+    // ── Survival internals (the rest of the Survival category is basic, see survivalKey) ──────
+    survivalBotRemovalGraceTicks: ["match", A2, ["survival"]],
+    survivalMultiBossEveryNWaves: ["match", A2, ["survival"]],
+    survivalMaxSimultaneousBosses: ["match", A2, ["survival"]],
+    survivalSpecialWaveChanceRampPerWave: ["match", A2, ["survival"]],
+    // ── Bots ───────────────────────────────────────────────────────────────────────────────────
+    botCount: ["bots", B2],
+    botLevel: ["bots", B2],
+    swordBotCount: ["bots", B2],
+    swordBotLevel: ["bots", B2],
+    botDamageMult: ["bots", B2],
+    botFriendlyFire: ["bots", B2],
+    botWeaponPickupsEnabled: ["bots", B2],
+    swordBotImpulseEnabled: ["bots", B2],
+    swordBotGrenadesEnabled: ["bots", B2],
+    botVisionScanIntervalTicks: ["bots", A2],
+    botSimLatencyMs: ["bots", A2],
+    // ── Damage & health ────────────────────────────────────────────────────────────────────────
+    damageScale: ["damage", B2],
+    healthRegen: ["damage", B2],
+    regenDelayTicks: ["damage", B2],
+    regenAfterKillTicks: ["damage", B2],
+    regenRate: ["damage", B2],
+    fireCooldownScale: ["damage", B2],
+    headshotMult: ["damage", A2],
+    lobbyDamageMult: ["damage", A2],
+    fireCooldownTicks: ["damage", A2],
+    assistWindowTicks: ["damage", A2],
+    dmgGlobalMult: ["damage", H2],
+    // ── Weapons & abilities ────────────────────────────────────────────────────────────────────
+    weaponPickupsEnabled: ["weapons", B2],
+    weaponPickupRespawnTicks: ["weapons", B2],
+    throwableCooldownScale: ["weapons", B2],
+    teleportCooldownScale: ["weapons", B2],
+    weaponPickupRadius: ["weapons", A2],
+    impulseAoe: ["weapons", A2],
+    impulseStrength: ["weapons", A2],
+    impulseLingerTicks: ["weapons", A2],
+    grenadeCatchupExtra: ["weapons", A2],
+    grenadeThrowCooldown: ["weapons", A2],
+    grenadeSpeedMult: ["weapons", A2],
+    grenadeGravityMult: ["weapons", A2],
+    grenadeFuseTicks: ["weapons", A2],
+    stickSurfaceOffset: ["weapons", A2],
+    disableRadiusFactor: ["weapons", A2],
+    entityMaxLifetimeTicks: ["weapons", A2],
+    maxActiveEntities: ["weapons", A2],
+    entityRemovalRepeatTicks: ["weapons", A2],
+    // ── Scoring ────────────────────────────────────────────────────────────────────────────────
+    guestScoreMultiplier: ["scoring", B2],
+    botScoreMultiplier: ["scoring", B2],
+    hitEvents: ["scoring", A2],
+    lastHitInfoEvents: ["scoring", A2],
+    playerMapEvents: ["scoring", A2],
+    // ── Movement ───────────────────────────────────────────────────────────────────────────────
+    gravity: ["movement", B2],
+    slideThreshold: ["movement", A2],
+    slideEntryBoost: ["movement", A2],
+    sprintRampLow: ["movement", A2],
+    sprintRampMid: ["movement", A2],
+    sprintRampHigh: ["movement", A2],
+    sprintRampThresholdMid: ["movement", A2],
+    sprintRampThresholdHigh: ["movement", A2],
+    sprintRampHz: ["movement", H2],
+    lookScale: ["movement", H2],
+    groundY: ["movement", H2],
+    emitPositionYOffset: ["movement", H2],
+    // ── Server ─────────────────────────────────────────────────────────────────────────────────
+    maxPlayers: ["server", B2],
+    netlibHostName: ["server", B2],
+    netlibEnabled: ["server", A2],
+    host: ["server", A2],
+    port: ["server", A2],
+    tickMs: ["server", A2],
+    netlibGameId: ["server", A2],
+    netlibSignalingUrl: ["server", A2],
+    tickScheduler: ["server", A2],
+    alwaysRunTick: ["server", A2],
+    maxPayloadBytes: ["server", A2],
+    maxConnectionsPerIp: ["server", A2],
+    drainGraceSeconds: ["server", A2],
+    maxConnAttemptsPerMin: ["server", A2],
+    maxMessagesPerSec: ["server", A2],
+    msgBurstSeconds: ["server", A2],
+    sendBufferSkipBytes: ["server", A2],
+    sendBufferMaxTicks: ["server", A2],
+    joinDeadlineSeconds: ["server", A2],
+    heartbeatSeconds: ["server", A2],
+    heartbeatMisses: ["server", A2],
+    // ── Hit detection ──────────────────────────────────────────────────────────────────────────
+    lagComp: ["shots", A2],
+    lagCompAlpha: ["shots", A2],
+    lagCompInterp: ["shots", A2],
+    lagCompHistory: ["shots", A2],
+    subframeShot: ["shots", A2],
+    clientRay: ["shots", A2],
+    clientRayMaxOriginDrift: ["shots", A2],
+    clientRayMaxAgeMs: ["shots", A2],
+    serverShotId: ["shots", A2],
+    shotAuthority: ["shots", A2],
+    rayCheckMaxDeg: ["shots", A2],
+    rayCheckMaxOrigin: ["shots", A2],
+    serverRecoil: ["shots", A2],
+    serverZoom: ["shots", A2],
+    playerHalfWidth: ["shots", A2],
+    playerHeight: ["shots", A2],
+    headY: ["shots", A2],
+    standEyeY: ["shots", A2],
+    crouchEyeY: ["shots", A2],
+    respawnFireAckTicks: ["shots", A2],
+    meleeForgivenessMargin: ["shots", A2],
+    // ── Netcode (all advanced; legacy models hidden) ───────────────────────────────────────────
+    tickModel: ["netcode", H2],
+    subframeMove: ["netcode", H2],
+    realtimeSimDt: ["netcode", H2],
+    maxRealtimeDt: ["netcode", H2],
+    reconcileEchoBackoff: ["netcode", H2]
+  };
+  function survivalKey(key, category) {
+    return category === "Survival" && key !== "gameMode";
+  }
+  function metaFor(key, category, inert) {
+    const m2 = META[key];
+    let group, tier, modes = null;
+    if (m2) {
+      [group, tier] = m2;
+      modes = m2[2] || null;
+    } else if (survivalKey(key, category)) {
+      group = "match";
+      tier = B2;
+      modes = ["survival"];
+    } else if (category === "Netcode") {
+      group = "netcode";
+      tier = A2;
+    } else if (category === "Extension host") {
+      group = "host";
+      tier = B2;
+    } else {
+      group = null;
+      tier = A2;
+    }
+    if (inert || category === "Debug" || category === "Protocol") tier = H2;
+    if (!group) group = String(category || "other").toLowerCase();
+    return { group, tier, modes };
+  }
+
+  // sim/settings.js
   var specs = /* @__PURE__ */ new Map();
   var values = /* @__PURE__ */ new Map();
   var explicit = /* @__PURE__ */ new Set();
@@ -21995,7 +22189,9 @@ var EvioSim = (() => {
         // concludes the GAME is broken. `npm run audit:settings` fails if a dead setting is unmarked.
         inert: s2.inert || null,
         explicit: explicit.has(key),
-        default: typeof s2.derive === "function" ? s2.derive() : s2.def
+        default: typeof s2.derive === "function" ? s2.derive() : s2.def,
+        // How the dashboards present it (see settings_ui.js).
+        ...metaFor(key, s2.category, s2.inert)
       });
     }
     return out;
@@ -22010,69 +22206,61 @@ var EvioSim = (() => {
     // is loaded). Presets built on them were inert. `gravity` is now real — it writes
     // gameSettings.Qn0kxxb and streams opcode 26 so client and server agree — but the rest of the
     // movement tuning lives in the per-player weaponStats block, which a preset cannot reach.
+    // Damage goes through damageScale, which is streamed to the client (opcode 27) so its health bar
+    // agrees; dmgGlobalMult is NOT (changing it desyncs every health bar), so presets never touch it.
     // So the presets below stick to settings that are verified live.
     normal: {
       label: "Normal",
-      emoji: "\u{1F3AF}",
       desc: "The default match: standard gravity, damage and respawn.",
       values: {
         gravity: 28,
-        dmgGlobalMult: 0.01,
+        damageScale: 1,
         respawnTicks: 60,
         healthRegen: true,
-        swordOnly: false,
         throwableCooldownScale: 1,
         teleportCooldownScale: 1
       }
     },
     moon: {
       label: "Moon gravity",
-      emoji: "\u{1F319}",
       desc: "Low gravity \u2014 everyone floats, and falls take forever.",
       values: { gravity: 8 }
     },
     heavy: {
       label: "Heavy gravity",
-      emoji: "\u{1FAA8}",
       desc: "Falls like a brick. Jumps barely leave the ground.",
       values: { gravity: 60 }
     },
     nadefest: {
       label: "Grenade party",
-      emoji: "\u{1F386}",
       desc: "No cooldown on throwables or teleport \u2014 spam everything.",
       values: { throwableCooldownScale: 0, teleportCooldownScale: 0, grenadeThrowCooldown: 2 }
     },
     instagib: {
       label: "Instagib",
-      emoji: "\u{1F480}",
-      desc: "One hit, one kill. Instant respawns.",
-      values: { dmgGlobalMult: 1, respawnTicks: 10, healthRegen: false }
+      desc: "Every hit kills. Instant respawns.",
+      values: { damageScale: 20, respawnTicks: 10, healthRegen: false }
     },
     swords: {
       label: "Sword duel",
-      emoji: "\u2694\uFE0F",
-      desc: "Melee only \u2014 no guns for anyone.",
-      values: { swordOnly: true, speedScale: 1.25, healthRegen: true }
+      desc: "The Swords game mode: melee only, sword bots. Players rejoin to pick it up.",
+      values: { gameMode: "swords" }
     },
     floaty: {
       label: "Floaty",
-      emoji: "\u{1F422}",
       desc: "Weak gravity and slow respawns \u2014 a drifting, unhurried match.",
       values: { gravity: 12, respawnTicks: 100 }
     },
     tank: {
       label: "Bullet sponge",
-      emoji: "\u{1F6E1}\uFE0F",
-      desc: "Very low damage and fast regen \u2014 long, grindy fights.",
-      values: { dmgGlobalMult: 3e-3, healthRegen: true, regenRate: 0.03, regenDelayTicks: 40 }
+      desc: "A third of the damage and fast regen \u2014 long, grindy fights.",
+      values: { damageScale: 0.3, healthRegen: true, regenRate: 0.03, regenDelayTicks: 40 }
     }
   };
   function listPresets() {
     return Object.entries(PRESETS).map(([id2, p2]) => ({
       id: id2,
       label: p2.label,
-      emoji: p2.emoji,
       desc: p2.desc,
       keys: Object.keys(p2.values).length
     }));
@@ -22088,6 +22276,8 @@ var EvioSim = (() => {
     }
     return { ok: applied.length > 0, preset: id2, label: p2.label, applied, skipped };
   }
+  var UI_GROUPS = GROUPS;
+  var UI_MODES = MODES;
 
   // sim/map_loader.js
   var map_loader_exports = {};
@@ -24054,7 +24244,7 @@ var EvioSim = (() => {
     key: "botWeaponPickupsEnabled",
     env: "EVIO_BOT_WEAPON_PICKUPS",
     type: "bool",
-    def: true,
+    def: false,
     category: "Bots",
     label: "Bots can pick up special weapons",
     desc: "OFF stops BOTS from taking Sniper/Shotgun/Rocket/SMG/Grenade Launcher pickups \u2014 real players are completely unaffected either way. A point a bot walks past while this is off stays available for a real player to grab."
@@ -24402,10 +24592,24 @@ var EvioSim = (() => {
     max: 500,
     category: "Extension host",
     label: "Minimum displayed ping (ms)",
-    desc: "Floors the client's displayed ping by delaying only the latency-RPC reply \u2014 gameplay packets (tick state, combat) are never delayed. 0 disables (shows the true near-0ms round trip of the Port relay)."
+    desc: "Players whose real ping is below this are shown about this much: only the latency-RPC reply is held, by the shortfall (a player already above it gets nothing added). Gameplay packets are never delayed. 0 disables (shows the true near-0 ms round trip of the Port relay)."
   }, (v2) => {
     PING_FLOOR_MS = v2;
   });
+  var PING_SAMPLE_MAX_GAP_MS = 1500;
+  var PING_SAMPLES_KEPT = 8;
+  function pingFloorDelay(ws2, now) {
+    if (!ws2) return PING_FLOOR_MS;
+    if (Number.isFinite(ws2._pingRepliedAt)) {
+      const gap = now - ws2._pingRepliedAt;
+      if (gap >= 0 && gap <= PING_SAMPLE_MAX_GAP_MS) {
+        (ws2._pingSamples = ws2._pingSamples || []).push(gap);
+        if (ws2._pingSamples.length > PING_SAMPLES_KEPT) ws2._pingSamples.shift();
+      }
+    }
+    const real = ws2._pingSamples && ws2._pingSamples.length ? Math.min(...ws2._pingSamples) : 0;
+    return Math.max(0, PING_FLOOR_MS - real);
+  }
   function handleBacktickRpc(ws2, text) {
     const secondTick = text.indexOf("`", 1);
     if (secondTick < 0) return false;
@@ -24433,7 +24637,16 @@ var EvioSim = (() => {
         break;
       case "8": {
         if (PING_FLOOR_MS > 0) {
-          setTimeout(() => safeSend(ws2, "`" + JSON.stringify(1)), PING_FLOOR_MS);
+          const delay = pingFloorDelay(ws2, Date.now());
+          if (delay > 0) {
+            setTimeout(() => {
+              ws2._pingRepliedAt = Date.now();
+              safeSend(ws2, "`" + JSON.stringify(1));
+            }, delay);
+            return true;
+          }
+          ws2._pingRepliedAt = Date.now();
+          safeSend(ws2, "`" + JSON.stringify(1));
           return true;
         }
         response = 1;
@@ -31744,6 +31957,7 @@ ${match.mapThumbUrl || ""}`;
       // "down" during a normal deploy's drain window.
       draining: !!_live.draining,
       tickErrors: _live.tickErrors || 0,
+      gameMode: GAME_MODE,
       // Tick-budget health. tickOverruns rising is the earliest warning of overload — it climbs before
       // the measured tickRate visibly falls, because a few slow ticks are absorbed by the scheduler.
       tickOverruns: _live.tickOverruns || 0,

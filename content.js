@@ -624,11 +624,32 @@ window.addEventListener('load', () => {
     line-height: 1.2;
     min-height: 29px;
 }
+/* On its own line, but only as big as a compact toggle. The switch is itself a <label>, so it
+   picked up ".small_toggle label" (min-height 29px, max-width 70px) on top of display:block, and
+   the track (an inset:0 child) filled all of that. The official knob is 18px with 3px insets: a
+   24px-tall, 40px-wide track leaves it a 16px travel, a pill just bigger than the knob. */
 #ev_host_module .switch.ev-switch-block {
     display: block;
+    width: 40px;
+    height: 24px;
+    min-height: 0;
+    max-width: none;
+    line-height: normal;
+    padding: 0;
+}
+#ev_host_module .switch.ev-switch-block input:checked + .slider::before {
+    transform: translateX(16px);
 }
 #ev-host-name {
     width: 240px;
+}
+/* The mode section: a heading line like the official panel's labels, then the usual param rows. */
+.ev-host-mode-head {
+    margin: 6px 0 2px;
+    font-size: 14px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    opacity: 0.8;
 }
 #ev_host_module input[type="number"].form-control {
     width: 96px;
@@ -1063,7 +1084,11 @@ window.addEventListener('load', () => {
     // Reset Default resets exactly the settings this panel shows.
     const QUICK_ADMIN_SETTING_KEYS = ['gameMode', 'roundTicks',
         ...HOST_TOGGLES.map((t) => t.key), ...HOST_PARAMS.map((p) => p.key)];
-    const GAME_MODE_LABELS = { deathmatch: 'Deathmatch', survival: 'Survival' };
+    // Fallback names; the server's own list (settings_ui.js MODES, sent with /api/settings) wins.
+    const GAME_MODE_LABELS = { deathmatch: 'Deathmatch', team_deathmatch: 'Team Deathmatch', swords: 'Swords',
+        sniper_shotgun: 'Sniper Shotgun', survival: 'Survival' };
+    // Keys of the mode section currently on screen, so Reset Default covers them too.
+    let quickAdminModeKeys = [];
     const TICKS_PER_MINUTE = 1200;   // the official Duration select's values: 1200 = 1 min at 20 Hz
 
     const ANNOUNCE_QUICK_MESSAGES = [
@@ -1112,7 +1137,7 @@ window.addEventListener('load', () => {
     }
 
     async function resetAllQuickSettings() {
-        for (const key of QUICK_ADMIN_SETTING_KEYS) {
+        for (const key of [...QUICK_ADMIN_SETTING_KEYS, ...quickAdminModeKeys]) {
             try { await adminFetch('/api/settings/reset', 'POST', { key }); } catch (e) { /* keep going */ }
         }
         quickAdminStatus('Settings reset to default.', false);
@@ -1174,8 +1199,13 @@ window.addEventListener('load', () => {
     // shows as what it really is. The control being typed into is left alone.
     async function loadQuickAdminSettings() {
         if (!document.getElementById('ev_host_module')) return;
-        let all;
-        try { all = (await adminFetch('/api/settings')).settings; } catch (e) { return; }
+        let all, modeList = [];
+        try {
+            const resp = await adminFetch('/api/settings');
+            all = resp.settings;
+            modeList = resp.modes || [];
+        } catch (e) { return; }
+        for (const m of modeList) GAME_MODE_LABELS[m.id] = m.label;
         const byKey = new Map(all.map((s) => [s.key, s]));
         const focused = document.activeElement;
 
@@ -1184,13 +1214,17 @@ window.addEventListener('load', () => {
         if (mode && ms) {
             if (Array.isArray(ms.choices) && mode.options.length !== ms.choices.length) {
                 mode.textContent = '';
-                ms.choices.forEach((c) => {
+                // The server's display order (settings_ui.js MODES), then anything it does not list.
+                const order = modeList.map((m) => m.id);
+                const ordered = [...order.filter((id) => ms.choices.includes(id)), ...ms.choices.filter((c) => !order.includes(c))];
+                ordered.forEach((c) => {
                     const o = document.createElement('option');
                     o.value = c; o.textContent = GAME_MODE_LABELS[c] || c;
                     mode.appendChild(o);
                 });
             }
             if (mode !== focused) mode.value = ms.value;
+            renderQuickAdminModeSettings(all, ms.value, focused);
         }
 
         const dur = document.getElementById('ev-host-duration');
@@ -1225,9 +1259,73 @@ window.addEventListener('load', () => {
         }
     }
 
+    // The chosen mode's own settings (settings_ui.js `modes`), under the general ones. Rebuilt when the
+    // mode changes; otherwise only the values are refreshed, so typing is not interrupted.
+    function renderQuickAdminModeSettings(all, modeId, focused) {
+        const box = document.getElementById('ev-host-mode-settings');
+        if (!box) return;
+        const own = all.filter((s) => Array.isArray(s.modes) && s.modes.includes(modeId) && s.tier === 'basic');
+        quickAdminModeKeys = own.map((s) => s.key);
+        const sig = modeId + '|' + quickAdminModeKeys.join(',');
+        if (box.dataset.sig !== sig) {
+            box.dataset.sig = sig;
+            box.textContent = '';
+            if (own.length) {
+                const head = document.createElement('div');
+                head.className = 'ev-host-mode-head';
+                head.textContent = `${GAME_MODE_LABELS[modeId] || modeId} settings`;
+                box.appendChild(head);
+            }
+            for (const st of own) {
+                // "Team deathmatch: kills to win" -> "Kills to win": the heading already names the mode.
+                let label = String(st.label || st.key).replace(/^[^:]{3,30}:\s*/, '');
+                label = label.charAt(0).toUpperCase() + label.slice(1);
+                let ctl;
+                if (st.type === 'bool') {
+                    ctl = document.createElement('input');
+                    ctl.id = `ev-host-mode-${st.key}`;
+                    ctl.addEventListener('change', () => commitSetting(st.key, ctl.checked));
+                    box.appendChild(hostToggleDiv(label, ctl));
+                    continue;
+                }
+                if (st.type === 'enum') {
+                    ctl = hostSelect(`ev-host-mode-${st.key}`, (st.choices || []).map((c) => [c, c]), (v) => commitSetting(st.key, v));
+                } else {
+                    ctl = document.createElement('input');
+                    ctl.type = st.type === 'string' ? 'text' : 'number';
+                    ctl.className = 'form-control';
+                    ctl.id = `ev-host-mode-${st.key}`;
+                    stopKeyPropagation(ctl);
+                    ctl.addEventListener('change', () => {
+                        if (ctl.type === 'number') {
+                            const v = Number(ctl.value);
+                            if (ctl.value === '' || !Number.isFinite(v)) { loadQuickAdminSettings(); return; }
+                            commitSetting(st.key, v);
+                        } else commitSetting(st.key, ctl.value);
+                    });
+                }
+                ctl.title = st.desc || '';
+                box.appendChild(hostParamDiv(label, ctl));
+            }
+        }
+        for (const st of own) {
+            const el = document.getElementById(`ev-host-mode-${st.key}`);
+            if (!el || el === focused) continue;
+            if (st.type === 'bool') el.checked = !!st.value;
+            else {
+                if (el.type === 'number') {
+                    if (st.min !== null && st.min !== undefined) el.min = st.min;
+                    if (st.max !== null && st.max !== undefined) el.max = st.max;
+                    el.step = (st.step !== null && st.step !== undefined) ? st.step : (st.type === 'int' ? 1 : 'any');
+                }
+                el.value = st.value;
+            }
+        }
+    }
+
     // ----- the map grid -----
     let hostMapsData = null;
-    let hostMapSource = 'official';
+    let hostMapSource = 'all';   // every map by default; Official / Community narrow it
     let hostMapSwitching = null;
     async function loadQuickAdminMaps() {
         if (!document.getElementById('ev-quick-admin-map')) return;
@@ -1817,6 +1915,12 @@ window.addEventListener('load', () => {
             form.appendChild(hostParamDiv(p.label, input));
         }
         form.appendChild(Object.assign(document.createElement('div'), { className: 'newLineDiv' }));
+        // The chosen mode's own settings (filled in by renderQuickAdminModeSettings).
+        const modeBox = document.createElement('div');
+        modeBox.id = 'ev-host-mode-settings';
+        modeBox.className = 'container-new-game';
+        form.appendChild(modeBox);
+        form.appendChild(Object.assign(document.createElement('div'), { className: 'newLineDiv' }));
         content.appendChild(form);
 
         // ----- hosting -----
@@ -1934,7 +2038,7 @@ window.addEventListener('load', () => {
         const mapBar = document.createElement('div');
         mapBar.className = 'ev-host-mapbar';
         const source = hostSelect('ev-host-map-source',
-            [['official', 'Official'], ['community', 'Community'], ['all', 'All Maps']],
+            [['all', 'All Maps'], ['official', 'Official'], ['community', 'Community']],
             (v) => { hostMapSource = v; renderHostMaps(); });
         source.value = hostMapSource;
         const testFile = document.createElement('input');

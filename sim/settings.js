@@ -38,6 +38,7 @@
  * loaded and written when local_ws_server.js is the main module — tests, one-off scripts and
  * diagnostics stay hermetic with no per-file opt-out to remember.
  */
+import * as UI from './settings_ui.js';
 'use strict';
 
 // Ported for the browser-extension host (see sim/README.md). No filesystem exists in a service
@@ -317,6 +318,8 @@ function list() {
       inert: s.inert || null,
       explicit: explicit.has(key),
       default: typeof s.derive === 'function' ? s.derive() : s.def,
+      // How the dashboards present it (see settings_ui.js).
+      ...UI.metaFor(key, s.category, s.inert),
     });
   }
   return out;
@@ -338,53 +341,55 @@ const PRESETS = {
   // is loaded). Presets built on them were inert. `gravity` is now real — it writes
   // gameSettings.Qn0kxxb and streams opcode 26 so client and server agree — but the rest of the
   // movement tuning lives in the per-player weaponStats block, which a preset cannot reach.
+  // Damage goes through damageScale, which is streamed to the client (opcode 27) so its health bar
+  // agrees; dmgGlobalMult is NOT (changing it desyncs every health bar), so presets never touch it.
   // So the presets below stick to settings that are verified live.
   normal: {
-    label: 'Normal', emoji: '🎯',
+    label: 'Normal',
     desc: 'The default match: standard gravity, damage and respawn.',
-    values: { gravity: 28, dmgGlobalMult: 0.01, respawnTicks: 60, healthRegen: true,
-              swordOnly: false, throwableCooldownScale: 1, teleportCooldownScale: 1 },
+    values: { gravity: 28, damageScale: 1, respawnTicks: 60, healthRegen: true,
+              throwableCooldownScale: 1, teleportCooldownScale: 1 },
   },
   moon: {
-    label: 'Moon gravity', emoji: '🌙',
+    label: 'Moon gravity',
     desc: 'Low gravity — everyone floats, and falls take forever.',
     values: { gravity: 8 },
   },
   heavy: {
-    label: 'Heavy gravity', emoji: '🪨',
+    label: 'Heavy gravity',
     desc: 'Falls like a brick. Jumps barely leave the ground.',
     values: { gravity: 60 },
   },
   nadefest: {
-    label: 'Grenade party', emoji: '🎆',
+    label: 'Grenade party',
     desc: 'No cooldown on throwables or teleport — spam everything.',
     values: { throwableCooldownScale: 0, teleportCooldownScale: 0, grenadeThrowCooldown: 2 },
   },
   instagib: {
-    label: 'Instagib', emoji: '💀',
-    desc: 'One hit, one kill. Instant respawns.',
-    values: { dmgGlobalMult: 1, respawnTicks: 10, healthRegen: false },
+    label: 'Instagib',
+    desc: 'Every hit kills. Instant respawns.',
+    values: { damageScale: 20, respawnTicks: 10, healthRegen: false },
   },
   swords: {
-    label: 'Sword duel', emoji: '⚔️',
-    desc: 'Melee only — no guns for anyone.',
-    values: { swordOnly: true, speedScale: 1.25, healthRegen: true },
+    label: 'Sword duel',
+    desc: 'The Swords game mode: melee only, sword bots. Players rejoin to pick it up.',
+    values: { gameMode: 'swords' },
   },
   floaty: {
-    label: 'Floaty', emoji: '🐢',
+    label: 'Floaty',
     desc: 'Weak gravity and slow respawns — a drifting, unhurried match.',
     values: { gravity: 12, respawnTicks: 100 },
   },
   tank: {
-    label: 'Bullet sponge', emoji: '🛡️',
-    desc: 'Very low damage and fast regen — long, grindy fights.',
-    values: { dmgGlobalMult: 0.003, healthRegen: true, regenRate: 0.03, regenDelayTicks: 40 },
+    label: 'Bullet sponge',
+    desc: 'A third of the damage and fast regen — long, grindy fights.',
+    values: { damageScale: 0.3, healthRegen: true, regenRate: 0.03, regenDelayTicks: 40 },
   },
 };
 
 function listPresets() {
   return Object.entries(PRESETS).map(([id, p]) => ({
-    id, label: p.label, emoji: p.emoji, desc: p.desc, keys: Object.keys(p.values).length,
+    id, label: p.label, desc: p.desc, keys: Object.keys(p.values).length,
   }));
 }
 
@@ -399,8 +404,9 @@ function applyPreset(id, who = 'preset') {
   return { ok: applied.length > 0, preset: id, label: p.label, applied, skipped };
 }
 
+const UI_GROUPS = UI.GROUPS, UI_MODES = UI.MODES;
 export {
-  define, onChange, get, set, reset, list, changeLog,
+  define, onChange, get, set, reset, list, changeLog, UI_GROUPS, UI_MODES,
   flush, persistenceStatus, STORE_PATH,
   listPresets, applyPreset, PRESETS,
 };
