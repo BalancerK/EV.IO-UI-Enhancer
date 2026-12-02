@@ -24948,12 +24948,17 @@ var EvioSim = (() => {
       victimIsBoss: !!(victimSession && victimSession.isBoss)
     });
     if (LASTHITINFO_EVENTS) {
+      const vp = victim._ps && victim._ps.Qdsukt4 ? victim._ps.Qdsukt4 : victim.position;
+      const aoeBlast = weaponType !== 176;
       victim._lastHitWire = victim._pendingHit = {
         attackerSid: ownerSid,
         dmg: round(damage, 4),
         wpnType: weaponType,
         headshot: false,
-        src: { x: srcPos.x, y: srcPos.y, z: srcPos.z }
+        src: { x: srcPos.x, y: srcPos.y, z: srcPos.z },
+        vec: aoeBlast && vp ? { x: vp.x - srcPos.x, y: vp.y - (srcPos.y + 1.75), z: vp.z - srcPos.z } : null,
+        myPos: aoeBlast && vp ? { x: vp.x, y: vp.y + 1, z: vp.z } : null,
+        point: null
       };
     }
   }
@@ -26624,13 +26629,23 @@ var EvioSim = (() => {
       victimIsBot: !!(victimSession && victimSession.isBot),
       victimIsBoss: !!(victimSession && victimSession.isBoss)
     });
+    const victimPos = victim._ps && victim._ps.Qdsukt4 ? victim._ps.Qdsukt4 : victim.position;
+    const hitPoint = hit.point || (victimPos ? { x: victimPos.x, y: victimPos.y + 1, z: victimPos.z } : null);
     if (LASTHITINFO_EVENTS) {
       victim._lastHitWire = victim._pendingHit = {
         attackerSid: shooter._ownerSid,
         dmg: round(damage, 4),
         wpnType: shooter.equippedWeaponId,
         headshot: !!hit.headshot,
-        src: { x: eye.x, y: eye.y, z: eye.z }
+        src: { x: eye.x, y: eye.y, z: eye.z },
+        // The ragdoll push for a bullet, as every client must rebuild it (the shooter's own client
+        // builds it from its predicted hit: origin = shot origin, direction = hit point - origin):
+        // 178 lastHitVec = hit point - eye, 179 lastHitMyPosition = victim + 1 up (the client adds the
+        // body's movement since the hit), 180 lastHitPosition = the hit point. Without them the client
+        // fell back to a fixed (3.7,-3,-1) push at minimum power, so every body fell the same way.
+        vec: hitPoint ? { x: hitPoint.x - eye.x, y: hitPoint.y - eye.y, z: hitPoint.z - eye.z } : null,
+        myPos: victimPos ? { x: victimPos.x, y: victimPos.y + 1, z: victimPos.z } : null,
+        point: hitPoint ? { x: hitPoint.x, y: hitPoint.y, z: hitPoint.z } : null
       };
     }
     if (PLAYERMAP_EVENTS) {
@@ -27477,6 +27492,7 @@ var EvioSim = (() => {
       if (!p2) continue;
       if (p2.deathStateTimer <= 0 && p2.healthPoints > 0 && p2.position && p2.position.y < FALL_DEATH_Y2) {
         applyDamage(p2, 999, null);
+        if (LASTHITINFO_EVENTS) p2._lastHitWire = p2._pendingHit = { attackerSid: "", dmg: 0, wpnType: null, headshot: false, src: null, vec: null, myPos: null, point: null };
         console.log(`[evio-local] fall death at y=${p2.position.y.toFixed(1)}`);
       }
       if (p2.deathStateTimer <= 0) {
@@ -29077,6 +29093,19 @@ var EvioSim = (() => {
     _tickPlayerBlockCache.set(cacheKey, entry);
     return entry;
   }
+  function _lastHitVectors(h2) {
+    if (!h2) return [];
+    const out = [];
+    const v3 = (op2, v2) => {
+      if (v2 && Number.isFinite(v2.x) && Number.isFinite(v2.y) && Number.isFinite(v2.z)) out.push(op2, 0, round(v2.x), round(v2.y), round(v2.z));
+    };
+    v3(176, h2.src);
+    if (h2.wpnType != null) out.push(177, h2.wpnType);
+    v3(178, h2.vec);
+    v3(179, h2.myPos);
+    v3(180, h2.point);
+    return out;
+  }
   function deathWireTicks(playerState) {
     const dead = playerState.deathStateTimer > 0 || playerState.healthPoints <= 0;
     if (!dead) return null;
@@ -29331,11 +29360,7 @@ var EvioSim = (() => {
         0,
         175,
         !!playerState.forceRegen,
-        176,
-        0,
-        round(playerState._pendingHit.src.x),
-        round(playerState._pendingHit.src.y),
-        round(playerState._pendingHit.src.z)
+        ..._lastHitVectors(playerState._pendingHit)
       ] : [
         170,
         playerState._lastHitWire ? playerState._lastHitWire.attackerSid : "",
@@ -29346,7 +29371,8 @@ var EvioSim = (() => {
         173,
         playerState._lastHitWire ? !!playerState._lastHitWire.headshot : false,
         175,
-        !!playerState.forceRegen
+        !!playerState.forceRegen,
+        ..._lastHitVectors(playerState._lastHitWire)
       ],
       // 185: Qcdx4mh (isDancing) — always false on our server (no emote actions)
       // 186: Qkno30b (isExamining) — always false

@@ -3014,10 +3014,20 @@ function dealGrenadeHit(victim, ownerSid, damage, weaponType, srcPos, sessions) 
     victimIsBoss: !!(victimSession && victimSession.isBoss),
   });
   if (LASTHITINFO_EVENTS) {
+    // What the client's own explosion code writes (ProjectileState.attemptExplode, bundle 1-7-1):
+    // lastHitVec = victim - (blast + 1.75 up), lastHitOrigin = blast, lastHitMyPosition = victim + 1
+    // up, lastHitByWeaponId = the grenade. The ragdoll throws the body away from the blast from these
+    // (an aoe weapon in 177 selects the explosion impulse). The trip mine sets only 177 (its beam
+    // path, bundle :43870): its shockDeath is what plays the electrocuted death.
+    const vp = victim._ps && victim._ps.Qdsukt4 ? victim._ps.Qdsukt4 : victim.position;
+    const aoeBlast = weaponType !== 176;
     victim._lastHitWire = victim._pendingHit = {
       attackerSid: ownerSid, dmg: round(damage, 4),
       wpnType: weaponType, headshot: false,
       src: { x: srcPos.x, y: srcPos.y, z: srcPos.z },
+      vec: aoeBlast && vp ? { x: vp.x - srcPos.x, y: vp.y - (srcPos.y + 1.75), z: vp.z - srcPos.z } : null,
+      myPos: aoeBlast && vp ? { x: vp.x, y: vp.y + 1, z: vp.z } : null,
+      point: null,
     };
   }
 }
@@ -4874,10 +4884,21 @@ function applyHit(shooter, sessions, hit, eye, shotSid) {
   });
   // Hit feedback, split into two independently-gated channels to bisect the on-hit model flicker.
   // HP/damage always applies regardless.
+  // Where the hit landed and where the victim stood, for the ragdoll fields below.
+  const victimPos = victim._ps && victim._ps.Qdsukt4 ? victim._ps.Qdsukt4 : victim.position;
+  const hitPoint = hit.point || (victimPos ? { x: victimPos.x, y: victimPos.y + 1, z: victimPos.z } : null);
   if (LASTHITINFO_EVENTS) {
     victim._lastHitWire = victim._pendingHit = {
       attackerSid: shooter._ownerSid, dmg: round(damage, 4),
       wpnType: shooter.equippedWeaponId, headshot: !!hit.headshot, src: { x: eye.x, y: eye.y, z: eye.z },
+      // The ragdoll push for a bullet, as every client must rebuild it (the shooter's own client
+      // builds it from its predicted hit: origin = shot origin, direction = hit point - origin):
+      // 178 lastHitVec = hit point - eye, 179 lastHitMyPosition = victim + 1 up (the client adds the
+      // body's movement since the hit), 180 lastHitPosition = the hit point. Without them the client
+      // fell back to a fixed (3.7,-3,-1) push at minimum power, so every body fell the same way.
+      vec: hitPoint ? { x: hitPoint.x - eye.x, y: hitPoint.y - eye.y, z: hitPoint.z - eye.z } : null,
+      myPos: victimPos ? { x: victimPos.x, y: victimPos.y + 1, z: victimPos.z } : null,
+      point: hitPoint ? { x: hitPoint.x, y: hitPoint.y, z: hitPoint.z } : null,
     };
   }
   if (PLAYERMAP_EVENTS) {
@@ -6182,6 +6203,9 @@ function processDeathRespawn(sessions) {
     // through the same authoritative health/death path as combat (sets healthPoints=0 + deathStateTimer).
     if (p.deathStateTimer <= 0 && p.healthPoints > 0 && p.position && p.position.y < FALL_DEATH_Y) {
       applyDamage(p, 999, null);   // world kill: counts a death, credits no one
+      // Killed by the rules, not a player: the client's ragdoll then just collapses
+      // (_getRagdollImpulseForDeathByRules) instead of replaying whoever hit them last.
+      if (LASTHITINFO_EVENTS) p._lastHitWire = p._pendingHit = { attackerSid: "", dmg: 0, wpnType: null, headshot: false, src: null, vec: null, myPos: null, point: null };
       console.log(`[evio-local] fall death at y=${p.position.y.toFixed(1)}`);
     }
     if (p.deathStateTimer <= 0) { p._deathPlayerClocked = false; continue; }
@@ -8299,6 +8323,21 @@ function _cachedPlayerBlock(playerId, playerState, tick, variant = "self") {
 // from the next tick joinState 4 with deadCounter 1, 2, 3... We used to show joinState 4 and
 // deadCounter 2 on the killing tick, one tick early on both, because deathStateTimer starts at 1 on
 // the kill and is advanced again before the tick is sent. null = not dead / no recorded death.
+// 176-180 from a last-hit record, ascending: 176 lastHitOrigin, 177 lastHitByWeaponId, 178 lastHitVec,
+// 179 lastHitMyPosition, 180 lastHitPosition (vectors in sub-mode 0 = full xyz). A field the hit did
+// not set is left out, which the client reads as "keep" — as the official trip-mine path keeps them.
+// Sent with the last hit every tick; the field filter keeps unchanged values off the wire.
+function _lastHitVectors(h) {
+  if (!h) return [];
+  const out = [];
+  const v3 = (op, v) => { if (v && Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z)) out.push(op, 0, round(v.x), round(v.y), round(v.z)); };
+  v3(176, h.src);
+  if (h.wpnType != null) out.push(177, h.wpnType);
+  v3(178, h.vec);
+  v3(179, h.myPos);
+  v3(180, h.point);
+  return out;
+}
 function deathWireTicks(playerState) {
   const dead = playerState.deathStateTimer > 0 || playerState.healthPoints <= 0;
   if (!dead) return null;
@@ -8618,13 +8657,14 @@ function appendPlayerTickBody(body, playerId, playerState = createPlayerSimState
         173, !!playerState._pendingHit.headshot,
         174, 0,
         175, !!playerState.forceRegen,
-        176, 0, round(playerState._pendingHit.src.x), round(playerState._pendingHit.src.y), round(playerState._pendingHit.src.z),
+        ..._lastHitVectors(playerState._pendingHit),
       ]) : [
         170, playerState._lastHitWire ? playerState._lastHitWire.attackerSid : "",
         171, playerState._lastHitWire ? playerState._lastHitWire.dmg : 0,
         172, playerState._lastHitWire ? playerState._lastHitWire.wpnType : null,
         173, playerState._lastHitWire ? !!playerState._lastHitWire.headshot : false,
         175, !!playerState.forceRegen,
+        ..._lastHitVectors(playerState._lastHitWire),
       ]),
       // 185: Qcdx4mh (isDancing) — always false on our server (no emote actions)
       // 186: Qkno30b (isExamining) — always false
