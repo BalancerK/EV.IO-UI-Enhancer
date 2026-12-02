@@ -25204,7 +25204,7 @@ var EvioSim = (() => {
       }
     }
     match.bomb = { plantedAt: null, defused: false, pos: null, carrier: null };
-    const attackers = [...sessions.values()].filter((s2) => s2 && s2.accepted && s2.teamId === 2 && _ltsAlive(s2));
+    const attackers = [...sessions.values()].filter((s2) => s2 && s2.accepted && !s2.isBot && s2.teamId === 2 && _ltsAlive(s2));
     if (attackers.length) {
       const a2 = attackers[Math.floor(Math.random() * attackers.length)];
       _giveBomb(a2.playerState);
@@ -25239,7 +25239,7 @@ var EvioSim = (() => {
       }
       if (!b2.carrier && b2.pos) {
         for (const s2 of sessions.values()) {
-          const p2 = s2 && s2.accepted && s2.teamId === 2 && _ltsAlive(s2) && s2.playerState;
+          const p2 = s2 && s2.accepted && !s2.isBot && s2.teamId === 2 && _ltsAlive(s2) && s2.playerState;
           if (!p2) continue;
           if (Math.hypot(p2.position.x - b2.pos.x, p2.position.z - b2.pos.z) <= BOMB_PICKUP_RADIUS && Math.abs(p2.position.y + 1 - b2.pos.y) <= 3) {
             _giveBomb(p2);

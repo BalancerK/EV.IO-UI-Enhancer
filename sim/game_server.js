@@ -2939,7 +2939,9 @@ function sndResetBomb(sessions) {
     if (p) { _takeBomb(p); p.plantingBombTimer = 0; p.plantingBombSiteId = -1; p.defuseTimer = 0; }
   }
   match.bomb = { plantedAt: null, defused: false, pos: null, carrier: null };
-  const attackers = [...sessions.values()].filter((s) => s && s.accepted && s.teamId === 2 && _ltsAlive(s));
+  // Only a REAL player gets the bomb: bots never plant (official bots don't either), so a bot carrier
+  // just sat on it all round. With no human attacker nobody carries it.
+  const attackers = [...sessions.values()].filter((s) => s && s.accepted && !s.isBot && s.teamId === 2 && _ltsAlive(s));
   if (attackers.length) {
     const a = attackers[Math.floor(Math.random() * attackers.length)];
     _giveBomb(a.playerState);
@@ -2971,7 +2973,7 @@ function tickSnd(sessions) {
     // a dropped bomb: an attacker who touches it takes it
     if (!b.carrier && b.pos) {
       for (const s of sessions.values()) {
-        const p = s && s.accepted && s.teamId === 2 && _ltsAlive(s) && s.playerState;
+        const p = s && s.accepted && !s.isBot && s.teamId === 2 && _ltsAlive(s) && s.playerState;   // bots never take it
         if (!p) continue;
         if (Math.hypot(p.position.x - b.pos.x, p.position.z - b.pos.z) <= BOMB_PICKUP_RADIUS && Math.abs(p.position.y + 1 - b.pos.y) <= 3) {
           _giveBomb(p); b.carrier = s.playerId; b.pos = null; break;
