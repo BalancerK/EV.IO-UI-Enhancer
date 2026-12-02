@@ -24573,6 +24573,10 @@ var EvioSim = (() => {
     const reserve = pool != null ? Math.max(0, pool - magazine) : 999999;
     return { reserve, magazine };
   }
+  var MODES_WITHOUT_MAP_TELEPORTERS = /* @__PURE__ */ new Set(["survival", "survival_earn"]);
+  function modeDisablesMapTeleporters() {
+    return MODES_WITHOUT_MAP_TELEPORTERS.has(GAME_MODE);
+  }
   function processWeaponSwitch(playerState, heldSet, pressedSet) {
     const list2 = playerState.weaponList;
     if (!Array.isArray(list2) || list2.length < 2) return;
@@ -28350,7 +28354,9 @@ var EvioSim = (() => {
         physics_extracted_default.tickMovement(physics_world_default.gameSettings, ps2, rawFrames, physics_world_default.world, gs2, void 0, WEAPON_DB);
         _addSimSubTiming("tickMovement", Date.now() - _t0);
       }
-      applyMapTeleporters(ps2, physics_world_default.teleporters, serverTick, match.teleporterUseTicks);
+      if (!modeDisablesMapTeleporters()) {
+        applyMapTeleporters(ps2, physics_world_default.teleporters, serverTick, match.teleporterUseTicks);
+      }
       processWeaponSwitch(playerState, curHeld, newlyPressed);
       if (Number.isFinite(playerState.equippedWeaponId)) ps2.Qslw9vf = playerState.equippedWeaponId;
       playerState.justUsedActiveAbility = false;

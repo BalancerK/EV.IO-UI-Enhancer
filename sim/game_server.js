@@ -2556,6 +2556,13 @@ function weaponSlotAmmo(playerState, nid, gunId = playerState._ammoGunId) {
 //   - a switch happens only to a carried weapon that is not already equipped and has ammo or clip.
 // The order and the primary filter used to differ: the primary key also cycled through picked-up
 // specials, and next/previous followed the server's own list (primary first, then pick-ups).
+// gameModes[id].disableMapTeleporters from the client's mode table: true for survival and
+// survival_earn only. The client reads it in its movement step, so the server must match.
+const MODES_WITHOUT_MAP_TELEPORTERS = new Set(["survival", "survival_earn"]);
+function modeDisablesMapTeleporters() {
+  return MODES_WITHOUT_MAP_TELEPORTERS.has(GAME_MODE);
+}
+
 function processWeaponSwitch(playerState, heldSet, pressedSet) {
   const list = playerState.weaponList;
   if (!Array.isArray(list) || list.length < 2) return;
@@ -7560,7 +7567,12 @@ function _integrateWithExtractedPhysics(playerState, serverTick, explicitFrames)
     // check (bundle :34560); the order matters because g() clears Qgxywsl at its start, so a flag
     // raised before movement would be wiped. justTeleported is reconciler-compared, so a server
     // that skipped this would snap every player who walked through a portal.
-    teleport.applyMapTeleporters(ps, bpw.teleporters, serverTick, match.teleporterUseTicks);
+    // ...except in a mode whose config sets disableMapTeleporters (survival): the client's own
+    // movement step skips the portals there, so a server that still teleported would snap anyone
+    // who walked into one back and forth.
+    if (!modeDisablesMapTeleporters()) {
+      teleport.applyMapTeleporters(ps, bpw.teleporters, serverTick, match.teleporterUseTicks);
+    }
 
     // Weapon switching uses the same merged held/pressed action sets as movement.
     processWeaponSwitch(playerState, curHeld, newlyPressed);
