@@ -2171,6 +2171,23 @@ const WEAPON_MELEE = (() => {
   return set;
 })();
 
+// Which weapons the client's PRIMARY key cycles (field_weapon_data.primaryWeapon): Auto Rifle,
+// Hand Cannon, Laser Rifle, Burst Rifle, Sweeper. Pick-up specials (Shotgun, Sniper, Rocket
+// Launcher, Desert Eagle, SMG, Grenade Launcher...) are not primaries, so the key never selects them.
+const WEAPON_PRIMARY = (() => {
+  const set = {};
+  try {
+    for (const it of (Array.isArray(cachedWeaponsData.data) ? cachedWeaponsData.data : [])) {
+      const a = it && it.attributes;
+      if (!a || a.drupal_internal__nid == null) continue;
+      let wd = null;
+      try { wd = JSON.parse(a.field_weapon_data); } catch (_) { wd = null; }
+      if (wd && wd.primaryWeapon === true) set[a.drupal_internal__nid] = true;
+    }
+  } catch (_) {}
+  return set;
+})();
+
 // ── SWORD-ONLY MODE (EVIO_SWORD_ONLY=1) ─────────────────────────────────────────────────
 // Melee-only lobby: every player carries the sword (262) and nothing else, whatever their real
 // account loadout says. Why this exists: the two remaining reconciler work-arounds (userscript
@@ -2506,46 +2523,81 @@ function startWeaponSwitch(playerState) {
   if (ps) ps.Q3igok2 = ticks;   // keep the physics state in step: g() reads it to gate firing
 }
 
+// A carried weapon's reserve and magazine EXACTLY as the client is told them (weaponSlots, opcode 135:
+// 132 reserve, 133 magazine). The client's weapon switching skips any weapon whose ammo and clip are
+// both empty, so the server has to judge "usable" from these same numbers or the two pick different
+// weapons. The sword is infinite.
+function weaponSlotAmmo(playerState, nid, gunId = playerState._ammoGunId) {
+  if (WEAPON_MELEE[nid]) return { reserve: 999999, magazine: 999999 };
+  const isEquipped = nid === gunId;
+  // The magazine figure only tracks the CURRENTLY EQUIPPED gun (gunAmmo is a single shared field, not
+  // per-weapon) — a carried-but-not-equipped PICKUP weapon shows its remembered magazine
+  // (_pickupMagAmmo, set when switching away from it), else a fresh clip.
+  const cachedMag = playerState._pickupMagAmmo
+    && Object.prototype.hasOwnProperty.call(playerState._pickupMagAmmo, nid)
+    ? playerState._pickupMagAmmo[nid] : null;
+  const magazine = isEquipped ? Math.max(0, playerState.gunAmmo | 0)
+    : (cachedMag != null ? Math.max(0, cachedMag | 0) : weaponClip(nid, playerState));
+  // Reserve is infinite for a normal gun (>999 renders as the infinity sign); a picked-up special has
+  // only its finite pool, minus what is chambered.
+  const pool = playerState.pickupAmmo && Object.prototype.hasOwnProperty.call(playerState.pickupAmmo, nid)
+    ? playerState.pickupAmmo[nid] : null;
+  const reserve = pool != null ? Math.max(0, pool - magazine) : 999999;
+  return { reserve, magazine };
+}
+
+// Weapon switching, as the client's own sim does it (bundle 1-7-1, the input block of the player
+// tick; helpers `_` = next/previous and `b` = switch):
+//   - next/previous (actions 10/11) act while HELD, never while examining, and step through the
+//     carried weapons that have ammo or clip, in ascending weapon-id order (the client walks its
+//     weapons object, whose numeric keys iterate ascending), wrapping;
+//   - the primary key (action 12 -> weapon 4) cycles only the carried primaryWeapon weapons that
+//     have ammo, in that same order; the other keys select their weapon directly;
+//   - a switch happens only to a carried weapon that is not already equipped and has ammo or clip.
+// The order and the primary filter used to differ: the primary key also cycled through picked-up
+// specials, and next/previous followed the server's own list (primary first, then pick-ups).
 function processWeaponSwitch(playerState, heldSet, pressedSet) {
   const list = playerState.weaponList;
   if (!Array.isArray(list) || list.length < 2) return;
+  const usable = (w) => { const a = weaponSlotAmmo(playerState, w); return a.reserve > 0 || a.magazine > 0; };
+  const carried = [...new Set(list)].filter((w) => Number.isFinite(w)).sort((a, b) => a - b);
   const apply = (target) => {
-    if (!list.includes(target) || target === playerState.equippedWeaponId) return;
+    if (!list.includes(target) || target === playerState.equippedWeaponId || !usable(target)) return;
     playerState.backupWeaponId = playerState.equippedWeaponId;
     playerState.equippedWeaponId = target;
     playerState.weaponSendCount = WEAPON_SEND_REPEAT_TICKS; // emit 127/128 for a few ticks (packet-loss safety)
     startWeaponSwitch(playerState);
   };
-  // Cycle (client: q.activeActions.has(10)=next / has(11)=prev → y()). Check both the
-  // held and pressed sets so a momentary scroll/swap that lands in either is caught.
   let dir = 0;
-  if (heldSet.has(10) || pressedSet.has(10)) dir = 1;
-  else if (heldSet.has(11) || pressedSet.has(11)) dir = -1;
-  if (dir !== 0) {
-    const i = list.indexOf(playerState.equippedWeaponId);
-    apply(list[((i < 0 ? 0 : i) + dir + list.length) % list.length]);
+  if (!playerState.isExamining) {
+    if (heldSet.has(10)) dir = 1;
+    else if (heldSet.has(11)) dir = -1;
   }
-  // Direct select (client: q.justPressed → Qtwp2vf → weapon nid). NOTE: do NOT also treat
-  // a pressed action id that equals a carried weapon nid as a switch — action ids and
-  // weapon nids overlap (e.g. action 9 = Teleport, weapon nid 9 = Laser), so that would
-  // make teleporting switch you to the gun. The client only uses the Qtwp2vf map.
+  if (dir !== 0) {
+    const cand = carried.filter(usable);
+    if (cand.length) {
+      const r = cand.indexOf(playerState.equippedWeaponId);
+      const next = cand[(cand.length + r + dir) % cand.length];
+      if (next !== undefined && next !== playerState.equippedWeaponId) apply(next);
+    }
+  }
+  // Only through ACTION_TO_WEAPON: action ids and weapon ids overlap (action 9 = Teleport, weapon 9 =
+  // Laser), so treating a pressed action that equals a carried weapon id as a switch would make
+  // teleporting switch you to the gun.
   for (const a of pressedSet) {
     let target = ACTION_TO_WEAPON[a];
     if (target === undefined) continue;
-    // Action 12 → Qh9s4po(4) is the generic "primary weapon" key: weapons 4/5/9/336/701
-    // ALL bind to action 12 (bundle Q7tsmu1). The client doesn't equip literal weapon 4 —
-    // it cycles among the carried PRIMARY weapons (non-sword) (bundle ~34539). Replicate
-    // that so the primary key selects the player's actual gun (e.g. Laser 9), not AR 4.
     if (target === 4) {
-      const primaries = list.filter((w) => w !== 262); // 262 = sword (Q67s71q), not a primary
+      const primaries = carried.filter((w) => WEAPON_PRIMARY[w] && usable(w));
       if (primaries.length > 0) {
-        const s = primaries.indexOf(playerState.equippedWeaponId);
-        target = primaries[(s + 1) % primaries.length];
+        const i = primaries.indexOf(playerState.equippedWeaponId);
+        target = primaries[(i + 1) % primaries.length];
       }
     }
     apply(target);
   }
 }
+
 
 // Active-ability (grenade) cast — Section 3, Phase 3a (cast + charge only; the projectile
 // entity is Phase 3b). Mirrors the client's Q86l0mc (bundle 44023): on justRELEASED of the
@@ -8488,28 +8540,7 @@ function appendPlayerTickBody(body, playerId, playerState = createPlayerSimState
       }
     }
     for (const nid of weaponIds) {
-      const isEquipped = nid === _gunId;
-      // The magazine figure only tracks the CURRENTLY EQUIPPED gun (gunAmmo is a single shared
-      // field, not per-weapon) — a carried-but-not-equipped PICKUP weapon must show its actual
-      // remembered magazine (see playerState._pickupMagAmmo, set when switching away from it — the
-      // same fix that stopped switching back from instantly refilling it), not a fresh-reload
-      // preview: reported live as "switch away from a pickup weapon and its icon shows full ammo,
-      // only correct again once you switch back to it" — the icon and the real state had drifted
-      // apart because this display line and the switch-restore logic used to disagree with each
-      // other. A weapon with no cached entry yet (never equipped this life) still previews a fresh
-      // clip, same as any regular (non-pickup) carried weapon.
-      const cachedMag = playerState._pickupMagAmmo
-        && Object.prototype.hasOwnProperty.call(playerState._pickupMagAmmo, nid)
-        ? playerState._pickupMagAmmo[nid] : null;
-      const magazine = isEquipped ? Math.max(0, playerState.gunAmmo | 0)
-        : (cachedMag != null ? Math.max(0, cachedMag | 0) : weaponClip(nid, playerState));
-      // Reserve (132) is infinite for a normal gun (>999 → the client renders ∞) — but a picked-up
-      // special weapon has NO reserve at all beyond its finite pool (see weaponClip), so showing ∞
-      // for one was a real bug: the HUD claimed unlimited ammo while the gun could — and did — run
-      // completely dry. True reserve = the pool total minus whatever's currently/nominally chambered.
-      const pool = playerState.pickupAmmo && Object.prototype.hasOwnProperty.call(playerState.pickupAmmo, nid)
-        ? playerState.pickupAmmo[nid] : null;
-      const reserve = pool != null ? Math.max(0, pool - magazine) : 999999;
+      const { reserve, magazine } = weaponSlotAmmo(playerState, nid, _gunId);
       body.push(135, nid, 132, reserve, 133, magazine, 134, (playerState.weaponTiers && playerState.weaponTiers[nid]) || 0);
     }
     // NOTE: _prevEmitWeaponIds is deliberately NOT advanced here. This function runs ONCE PER

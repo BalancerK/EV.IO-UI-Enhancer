@@ -24328,6 +24328,24 @@ var EvioSim = (() => {
     }
     return set2;
   })();
+  var WEAPON_PRIMARY = (() => {
+    const set2 = {};
+    try {
+      for (const it2 of Array.isArray(weapons_default.data) ? weapons_default.data : []) {
+        const a2 = it2 && it2.attributes;
+        if (!a2 || a2.drupal_internal__nid == null) continue;
+        let wd2 = null;
+        try {
+          wd2 = JSON.parse(a2.field_weapon_data);
+        } catch (_2) {
+          wd2 = null;
+        }
+        if (wd2 && wd2.primaryWeapon === true) set2[a2.drupal_internal__nid] = true;
+      }
+    } catch (_2) {
+    }
+    return set2;
+  })();
   var SWORD_WEAPON_ID2 = 262;
   var ZOMBIE_MELEE_WEAPON_ID = 343;
   var SWORD_ONLY = define({
@@ -24546,31 +24564,51 @@ var EvioSim = (() => {
     playerState.switchTimer = ticks;
     if (ps2) ps2.Q3igok2 = ticks;
   }
+  function weaponSlotAmmo(playerState, nid, gunId = playerState._ammoGunId) {
+    if (WEAPON_MELEE[nid]) return { reserve: 999999, magazine: 999999 };
+    const isEquipped = nid === gunId;
+    const cachedMag = playerState._pickupMagAmmo && Object.prototype.hasOwnProperty.call(playerState._pickupMagAmmo, nid) ? playerState._pickupMagAmmo[nid] : null;
+    const magazine = isEquipped ? Math.max(0, playerState.gunAmmo | 0) : cachedMag != null ? Math.max(0, cachedMag | 0) : weaponClip(nid, playerState);
+    const pool = playerState.pickupAmmo && Object.prototype.hasOwnProperty.call(playerState.pickupAmmo, nid) ? playerState.pickupAmmo[nid] : null;
+    const reserve = pool != null ? Math.max(0, pool - magazine) : 999999;
+    return { reserve, magazine };
+  }
   function processWeaponSwitch(playerState, heldSet, pressedSet) {
     const list2 = playerState.weaponList;
     if (!Array.isArray(list2) || list2.length < 2) return;
+    const usable = (w2) => {
+      const a2 = weaponSlotAmmo(playerState, w2);
+      return a2.reserve > 0 || a2.magazine > 0;
+    };
+    const carried = [...new Set(list2)].filter((w2) => Number.isFinite(w2)).sort((a2, b2) => a2 - b2);
     const apply = (target) => {
-      if (!list2.includes(target) || target === playerState.equippedWeaponId) return;
+      if (!list2.includes(target) || target === playerState.equippedWeaponId || !usable(target)) return;
       playerState.backupWeaponId = playerState.equippedWeaponId;
       playerState.equippedWeaponId = target;
       playerState.weaponSendCount = WEAPON_SEND_REPEAT_TICKS;
       startWeaponSwitch(playerState);
     };
     let dir = 0;
-    if (heldSet.has(10) || pressedSet.has(10)) dir = 1;
-    else if (heldSet.has(11) || pressedSet.has(11)) dir = -1;
+    if (!playerState.isExamining) {
+      if (heldSet.has(10)) dir = 1;
+      else if (heldSet.has(11)) dir = -1;
+    }
     if (dir !== 0) {
-      const i2 = list2.indexOf(playerState.equippedWeaponId);
-      apply(list2[((i2 < 0 ? 0 : i2) + dir + list2.length) % list2.length]);
+      const cand = carried.filter(usable);
+      if (cand.length) {
+        const r2 = cand.indexOf(playerState.equippedWeaponId);
+        const next = cand[(cand.length + r2 + dir) % cand.length];
+        if (next !== void 0 && next !== playerState.equippedWeaponId) apply(next);
+      }
     }
     for (const a2 of pressedSet) {
       let target = ACTION_TO_WEAPON[a2];
       if (target === void 0) continue;
       if (target === 4) {
-        const primaries = list2.filter((w2) => w2 !== 262);
+        const primaries = carried.filter((w2) => WEAPON_PRIMARY[w2] && usable(w2));
         if (primaries.length > 0) {
-          const s2 = primaries.indexOf(playerState.equippedWeaponId);
-          target = primaries[(s2 + 1) % primaries.length];
+          const i2 = primaries.indexOf(playerState.equippedWeaponId);
+          target = primaries[(i2 + 1) % primaries.length];
         }
       }
       apply(target);
@@ -29183,11 +29221,7 @@ var EvioSim = (() => {
         }
       }
       for (const nid of weaponIds) {
-        const isEquipped = nid === _gunId;
-        const cachedMag = playerState._pickupMagAmmo && Object.prototype.hasOwnProperty.call(playerState._pickupMagAmmo, nid) ? playerState._pickupMagAmmo[nid] : null;
-        const magazine = isEquipped ? Math.max(0, playerState.gunAmmo | 0) : cachedMag != null ? Math.max(0, cachedMag | 0) : weaponClip(nid, playerState);
-        const pool = playerState.pickupAmmo && Object.prototype.hasOwnProperty.call(playerState.pickupAmmo, nid) ? playerState.pickupAmmo[nid] : null;
-        const reserve = pool != null ? Math.max(0, pool - magazine) : 999999;
+        const { reserve, magazine } = weaponSlotAmmo(playerState, nid, _gunId);
         body.push(135, nid, 132, reserve, 133, magazine, 134, playerState.weaponTiers && playerState.weaponTiers[nid] || 0);
       }
     }
