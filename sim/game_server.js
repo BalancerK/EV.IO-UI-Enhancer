@@ -2592,7 +2592,10 @@ const MODES_WITHOUT_MAP_TELEPORTERS = new Set(["survival", "survival_earn"]);
 //           stats must too or every step desyncs (see modeMovementSpeedMod).
 const MODE_LOADOUTS = {
   sniper_shotgun: { weapons: [6, 7], disableAllWeaponSpawns: true },
-  swords: { weapons: [], disableAllWeaponSpawns: true, movementSpeedMod: 1.5 },
+  // Official swords mode sets movementSpeedMod 1.5; we deliberately keep DEATHMATCH movement (players
+  // know it). The client takes its speed from our wire fields (118/121), so leaving the modifier out
+  // here is all it takes. Put `movementSpeedMod: 1.5` back for the official feel.
+  swords: { weapons: [], disableAllWeaponSpawns: true },
 };
 // The mode's movementSpeedMod (1 = none). Feeds computeWeaponStats, which scales the walk speed
 // (Q6o3kdb) and sprint cap (Q8i9f3s) exactly like the client's PlayerAttributes.create.
@@ -3082,6 +3085,7 @@ function applyExplosionDamage(blastPos, rawDmg, aoe, ownerSid, weaponType, sessi
     if (!s.accepted) continue;
     const v = s.playerState;
     if (!v || !v.position || v.deathStateTimer > 0 || v.healthPoints <= 0) continue;
+    if (_botEffectShielded(ownerSid, s, sessions)) continue;   // no damage AND no knockback bot-on-bot
     // Official survivalParams.tripMinesKillBosses is false: a trip mine (176) does nothing to a boss.
     if (weaponType === 176 && v._survIsBoss && !SURVIVAL_OFFICIAL.tripMinesKillBosses) continue;
     // Box-sphere gate: closest point on the player AABB (±0.5 wide, feet..feet+2 tall) to the blast.
@@ -3187,12 +3191,25 @@ function dealGrenadeHit(victim, ownerSid, damage, weaponType, srcPos, sessions) 
 }
 
 // Is there a LIVE enemy (not the owner) within `radius` of point P? Returns the nearest, or null.
+// True when `victimSession` must be left alone by an effect `ownerSid` caused: both are bots, they
+// are different players, and bots may not hurt each other (botFriendlyFire off, or survival — whose
+// horde is always one side). Covers what applyDamage's own gate cannot: knockback, the impulse fling,
+// flash blinding and mine/trip-mine triggers, none of which go through applyDamage.
+function _botEffectShielded(ownerSid, victimSession, sessions) {
+  if (!victimSession || !victimSession.isBot) return false;
+  if (BOT_FRIENDLY_FIRE && GAME_MODE !== "survival") return false;
+  const owner = sessions && typeof sessions.get === "function" ? sessions.get(ownerSid) : null;
+  if (!owner || !owner.isBot || owner === victimSession) return false;
+  return true;
+}
+
 function nearestEnemyWithin(point, radius, ownerSid, sessions) {
   let best = null, bestD = radius;
   for (const s of sessions.values()) {
     if (!s.accepted) continue;
     const p = s.playerState;
     if (!p || !p.position || p._ownerSid === ownerSid) continue;       // dontTriggerOnSelf
+    if (_botEffectShielded(ownerSid, s, sessions)) continue;            // a bot's trap ignores other bots
     if (p.deathStateTimer > 0 || p.healthPoints <= 0) continue;
     const d = Math.hypot(p.position.x - point.x, (p.position.y + 1) - point.y, p.position.z - point.z);
     if (d <= bestD) { bestD = d; best = p; }
@@ -3214,6 +3231,7 @@ function enemyCrossingRay(ray, len, radius, ownerSid, sessions) {
     if (!s.accepted) continue;
     const p = s.playerState;
     if (!p || !p.position || p._ownerSid === ownerSid) continue;       // dontTriggerOnSelf
+    if (_botEffectShielded(ownerSid, s, sessions)) continue;            // a bot's trap ignores other bots
     if (p.deathStateTimer > 0 || p.healthPoints <= 0) continue;
     for (const hy of [0.2, 1.0, 1.8]) {
       if (pointToSegDist(p.position.x, p.position.y + hy, p.position.z, ray, len) <= radius) return p;
@@ -3329,9 +3347,10 @@ function spawnFiredProjectile(shooter, nid, eye, dir) {
 // · 2.05, where angle is between the flash→eye vector and the player's look direction (so looking
 // AT the flash = max blind). The result drives energyCharge (opcode 198) = the white-screen blind.
 // NOTE: no line-of-sight raycast yet (a refinement) — a wall between player and flash won't block it.
-function applyFlashBlind(flashPos, sessions) {
+function applyFlashBlind(flashPos, sessions, ownerSid) {
   for (const s of sessions.values()) {
     if (!s.accepted) continue;
+    if (_botEffectShielded(ownerSid, s, sessions)) continue;
     const p = s.playerState;
     if (!p || !p.position) continue;
     const eyeY = p.position.y + (p.crouching ? 1 : 2);
@@ -3381,9 +3400,10 @@ let IMPULSE_STRENGTH = S.define({
   category: "Grenades", label: "Impulse strength",
   desc: "Knockback force applied by an impulse grenade at the centre of the blast.",
 }, (v) => { IMPULSE_STRENGTH = v; });
-function applyImpulse(blastPos, sessions) {
+function applyImpulse(blastPos, sessions, ownerSid) {
   for (const s of sessions.values()) {
     if (!s.accepted) continue;
+    if (_botEffectShielded(ownerSid, s, sessions)) continue;
     const p = s.playerState;
     const ps = p && p._ps;
     if (!ps || !ps.Qyaswvo || !p.position) continue;
@@ -3669,8 +3689,8 @@ function stepEntity(key, g, dt, sessions) {
 
     if (g.fuse <= 0) {
       if (!g.detonated) {   // don't re-fire if it already detonated on contact (impulse linger)
-        if (g.type === 53) applyFlashBlind(g.pos, sessions);          // airborne flash times out → still blinds
-        else if (g.type === 355) { applyImpulse(g.pos, sessions); disableNearbyGrenades(g.pos, IMPULSE_AOE, key); }  // airborne impulse → fling + defuse
+        if (g.type === 53) applyFlashBlind(g.pos, sessions, g.ownerSid);          // airborne flash times out → still blinds
+        else if (g.type === 355) { applyImpulse(g.pos, sessions, g.ownerSid); disableNearbyGrenades(g.pos, IMPULSE_AOE, key); }  // airborne impulse → fling + defuse
         else if (g.combat && (g.combat.behavior === "timer" || g.combat.behavior === "sticky")) {
           // HE post-bounce timer / Sticky timer expired (or HE airburst if it never landed) → AoE.
           applyExplosionDamage(g.pos, g.combat.dmg, g.combat.aoe, g.ownerSid, g.type, sessions);
@@ -3765,7 +3785,7 @@ function stepEntity(key, g, dt, sessions) {
           g.qt6bqft = g.spawnTick;
         } else if (g.type === 53) {
           // FLASH: detonate on first wall/ground contact → blind everyone + remove.
-          applyFlashBlind(g.pos, sessions);
+          applyFlashBlind(g.pos, sessions, g.ownerSid);
           activeEntities.delete(key);
           removedEntityKeys.push(key);
         } else if (g.type === 355) {
@@ -3774,7 +3794,7 @@ function stepEntity(key, g, dt, sessions) {
           // the entity is gone before the client builds its mesh → no projectile + no explosion
           // (the explosion plays on the mesh's removal). The 5-tick linger gives the model time
           // to load + renders the frag burst on removal. detonated=true blocks a re-fling.
-          applyImpulse(g.pos, sessions);
+          applyImpulse(g.pos, sessions, g.ownerSid);
           disableNearbyGrenades(g.pos, IMPULSE_AOE, key);   // defuse enemy traps in the blast
           g.detonated = true;
           // The blast has ALREADY been applied, so every tick of this linger is purely visual delay:
@@ -4157,22 +4177,24 @@ let LOBBY_DAMAGE_MULT = S.define({
   desc: "lobbyData.damageMultiplier. Deathmatch = 1.0. Raise for a faster-killing lobby.",
 }, (v) => { LOBBY_DAMAGE_MULT = v; });
 let BOT_DAMAGE_MULT = S.define({
-  key: "botDamageMult", env: "EVIO_BOT_DAMAGE_MULT", type: "number", def: 1.0, min: 0, max: 5, step: 0.05,
+  key: "botDamageMult", env: "EVIO_BOT_DAMAGE_MULT", type: "number", def: 0.2, min: 0, max: 5, step: 0.05,
   category: "Bots", label: "Bot damage multiplier",
-  desc: "Extra multiplier applied ONLY to damage a BOT deals (checked via the shooter's owning "
-      + "session, applyHit) — stacks with dmgGlobalMult/lobbyDamageMult, which still apply to "
+  desc: "Multiplier on ALL damage a BOT deals outside survival — gun, sword and grenade alike. "
+      + "Default 0.2 = official BOT_DAMAGE_MODIFIER (takeDamage multiplies every bot's damage by it; "
+      + "survival bots use their own per-wave multiplier instead). Stacks with dmgGlobalMult/lobbyDamageMult, which still apply to "
       + "everyone. Lower it to make bots less lethal for a softer lobby without touching real-player "
       + "damage, or raise it for bots that hit harder without changing their aim/reaction skill "
       + "(botLevel/bot_difficulty.js stays purely about accuracy and movement).",
 }, (v) => { BOT_DAMAGE_MULT = v; });
 let BOT_FRIENDLY_FIRE = S.define({
-  key: "botFriendlyFire", env: "EVIO_BOT_FRIENDLY_FIRE", type: "bool", def: true,
+  key: "botFriendlyFire", env: "EVIO_BOT_FRIENDLY_FIRE", type: "bool", def: false,
   category: "Bots", label: "Bots can damage each other",
   desc: "OFF blocks damage between two DIFFERENT bots entirely — checked via each side's owning "
       + "session (applyDamage), the same resolution botDamageMult uses. A bot vs a real player is "
       + "never affected, and a bot's own self-damage (a fall, its own grenade going off nearby) is "
-      + "never affected either — this only ever blocks bot-on-bot. ON (default) matches every other "
-      + "player: bots can kill each other same as anyone.",
+      + "never affected either — this only ever blocks bot-on-bot. OFF (default) also stops a bot's "
+      + "grenade/impulse/flash knockback, blinding and mine triggers on other bots. ON: bots can kill "
+      + "each other same as anyone.",
 }, (v) => { BOT_FRIENDLY_FIRE = v; });
 let RESPAWN_TICKS = S.define({
   key: "respawnTicks", type: "int", def: 60, min: 0, max: 600,
@@ -4409,6 +4431,10 @@ function applyDamage(victim, amount, attacker, opts) {
   if (attacker && attacker !== victim && Number.isFinite(attacker._survDmgMult)) {
     amount *= attacker._survDmgMult;
     if (Number.isFinite(attacker._survDmgCap)) amount = Math.min(amount, attacker._survDmgCap);
+  } else if (attacker && (attacker.isBot || (opts && opts.attackerIsBot)) && GAME_MODE !== "survival") {
+    // Official takeDamage, outside survival: `attacker.isBot && (dmg *= isBoss ? 0.5 : 0.2)` —
+    // every bot's damage of every kind (gun, sword, grenade, even its own grenade on itself).
+    amount *= BOT_DAMAGE_MULT;
   }
   let o = amount * DAMAGE_SCALE;
   // Survival bots and bosses: a bigger health pool is expressed as taking proportionally less,
@@ -5003,9 +5029,8 @@ function applyHit(shooter, sessions, hit, eye, shotSid) {
   const shooterSession = sessions.get(shooter._ownerSid);
   // A survival bot carries its own official multiplier (applied in applyDamage); the deathmatch
   // botDamageMult dial is the non-survival BOT_DAMAGE_MODIFIER and must not stack on top of it.
-  const botMult = (shooterSession && shooterSession.isBot && !Number.isFinite(shooter._survDmgMult))
-    ? BOT_DAMAGE_MULT : 1;
-  const damage = baseDmg * DMG_GLOBAL_MULT * critMult * LOBBY_DAMAGE_MULT * botMult
+  // The bot multiplier (official BOT_DAMAGE_MODIFIER) is applied in applyDamage, so it covers grenades too.
+  const damage = baseDmg * DMG_GLOBAL_MULT * critMult * LOBBY_DAMAGE_MULT
     * survivalTierDmgMult(shooter, shooter.equippedWeaponId);
   // Same resolution as botMult above, reused for the botFriendlyFire gate inside applyDamage.
   const victimSession = sessions.get(victim._ownerSid);
@@ -6169,6 +6194,173 @@ function _bodyRelativeEscapeKeys(p, ex, ez) {
   return keys;
 }
 
+// ── Sword-bot tactics: slide, hide, sneak attack, hunt ──────────────────────────────────────────
+// SLIDE (client physics Q6jiuj): crouch (held 8) while grounded and moving at least walk speed is a
+//   slide (speed >= walk x Qyzir06 = 1.1, so we require 1.15); entering one from the ground gives +0.5 speed once per 50 ticks (Qkm4yk4), which then bleeds
+//   off. A sword bot closing the last stretch on a target slides into it, and slides out of a gun's
+//   line of fire.
+// HIDE: badly wounded with no teleport left, or caught in the open against a gun user it cannot
+//   close on, the bot runs to the nearest navmesh point the target cannot see, crouches there and
+//   waits (health regenerates while untouched). Cornered at melee range it fights instead.
+// SNEAK: after hiding, or when the target slips out of sight, it walks — not sprints — to where the
+//   target was last seen, and strikes (sprint + slide) once close, ideally from behind.
+// Not for survival zombies: a horde rushes, it doesn't hide.
+const SWORD_SLIDE_MAX_DIST = 13;          // start a slide when the target is within this...
+const SWORD_SLIDE_MIN_DIST = 5.5;         // ...but still out of melee range
+const SWORD_SLIDE_TICKS = 14;             // how long to hold crouch for one slide
+const SWORD_SLIDE_GAP_TICKS = 55;         // the client's boost only re-arms after 50 ticks
+const SWORD_SLIDE_CHANCE = 0.25;          // per tick, once all the conditions hold
+const SWORD_HIDE_WOUNDED_CHANCE = 0.05;   // per tick, wounded and out of teleport charge
+const SWORD_HIDE_EXPOSED_CHANCE = 0.015;  // per tick, far from a gun user with no teleport charge
+const SWORD_HIDE_EXPOSED_DIST = 16;
+const SWORD_HIDE_MIN_GAP_TICKS = 200;     // ~10 s between hides
+const SWORD_HIDE_TICKS = [60, 110];       // how long to stay hidden (3-5.5 s)
+const SWORD_HIDE_HEALED = 0.8;            // leave cover early once healed to this
+const SWORD_SNEAK_TICKS = 160;            // give up sneaking after ~8 s
+const SWORD_SNEAK_STRIKE_DIST = 9;        // close enough: hand over to the combat frame (sprint + slide)
+const SWORD_COVER_MIN = 4, SWORD_COVER_MAX = 26, SWORD_COVER_RAYS = 48;
+
+function _swordTacticsEnabled(session) {
+  return !session.isSurvivalBot;
+}
+
+// The nearest walkable navmesh point within reach that `threatEye` has no line of sight to.
+function _findCoverPoint(p, threatEye) {
+  const graph = _botNavGraph();
+  if (!graph.nodes.length || !threatEye) return null;
+  const cands = [];
+  for (const n of graph.nodes) {
+    if (n.tag && n.tag !== "Ground") continue;
+    const d = Math.hypot(n.x - p.position.x, n.z - p.position.z);
+    if (d < SWORD_COVER_MIN || d > SWORD_COVER_MAX) continue;
+    // never run TOWARD the threat to hide
+    if (Math.hypot(n.x - threatEye.x, n.z - threatEye.z) < Math.hypot(p.position.x - threatEye.x, p.position.z - threatEye.z) - 2) continue;
+    cands.push({ n, d });
+  }
+  cands.sort((a, b) => a.d - b.d);
+  let rays = 0;
+  for (const { n } of cands) {
+    if (++rays > SWORD_COVER_RAYS) break;
+    const ty = (Number.isFinite(n.y) ? n.y : p.position.y) + STAND_EYE_Y;
+    const dx = n.x - threatEye.x, dy = ty - threatEye.y, dz = n.z - threatEye.z;
+    const len = Math.hypot(dx, dy, dz);
+    if (len < 0.01) continue;
+    const hit = phys.raycastWorld(bpw.world, threatEye.x, threatEye.y, threatEye.z, dx, dy, dz, len);
+    if (!hit) continue;
+    if (Math.hypot(hit.x - threatEye.x, hit.y - threatEye.y, hit.z - threatEye.z) >= len - 0.75) continue;
+    return n;
+  }
+  return null;
+}
+
+// Walk (or sprint) along a waypoint list; null once it is used up.
+function _followPathFrame(p, path, sprint) {
+  while (path.length && Math.hypot(path[0].x - p.position.x, path[0].z - p.position.z) < 2) path.shift();
+  if (!path.length) return null;
+  const wp = path[0];
+  const dx = wp.x - p.position.x, dz = wp.z - p.position.z;
+  const desiredYaw = Math.atan2(-dx, -dz);
+  const maxStep = 220 * DEG2RAD * (TICK_MS / 1000);
+  const dYaw = Math.max(-maxStep, Math.min(maxStep, _wrapAngle(desiredYaw - p.yaw)));
+  const scale = (typeof LOOK_SCALE === "number" && LOOK_SCALE) ? LOOK_SCALE : 1;
+  const moving = Math.abs(_wrapAngle(desiredYaw - p.yaw)) < 60 * DEG2RAD;
+  return { held: moving ? (sprint ? [0, 7] : [0]) : [], pressed: [], lookDelta: [dYaw / scale, 0] };
+}
+
+function _turnToward(p, x, z) {
+  const desiredYaw = Math.atan2(-(x - p.position.x), -(z - p.position.z));
+  const maxStep = 220 * DEG2RAD * (TICK_MS / 1000);
+  const dYaw = Math.max(-maxStep, Math.min(maxStep, _wrapAngle(desiredYaw - p.yaw)));
+  const scale = (typeof LOOK_SCALE === "number" && LOOK_SCALE) ? LOOK_SCALE : 1;
+  return dYaw / scale;
+}
+
+function _horizSpeed(p) {
+  const v = (p._ps && p._ps.Qyaswvo) || p.velocity;
+  return v ? Math.hypot(v.x, v.z) : 0;
+}
+
+function _startSneak(ai, tick) {
+  ai._tacMode = "sneak";
+  ai._tacUntil = tick + SWORD_SNEAK_TICKS;
+  ai._tacPath = null;
+  ai._tacRepathTick = 0;
+}
+
+// Returns a whole frame when a tactic owns this tick, or null to let _swordCombatFrame fight.
+function _swordTacticsFrame(session, target, tick) {
+  if (!_swordTacticsEnabled(session)) return null;
+  const ai = session._ai, p = session.playerState;
+  if (!p || !p.position) return null;
+  if (target) {
+    const tp = target.session && target.session.playerState;
+    ai._lastSeenPos = { x: target.eye.x, y: target.eye.y, z: target.eye.z };
+    ai._lastSeenTargetYaw = tp ? tp.yaw : null;
+  }
+  const hp = Number.isFinite(p.healthPoints) ? p.healthPoints : 1;
+  const teleportReady = _abilityCharge(p, "Qctsdxd") >= 0.2;
+
+  if (ai._tacMode === "hide") {
+    const cornered = target && target.dist <= SWORD_MELEE_RANGE * 1.5;
+    if (tick >= ai._tacUntil || cornered || hp >= SWORD_HIDE_HEALED) {
+      ai._tacMode = null;
+      if (!cornered && hp > SWORD_LOW_HP_FRACTION) _startSneak(ai, tick);   // healed: go and ambush
+      else return null;
+    } else {
+      const step = ai._tacPath ? _followPathFrame(p, ai._tacPath, true) : null;
+      if (step) return step;
+      // In cover: crouch and watch the way the threat will come from.
+      const look = ai._lastSeenPos ? _turnToward(p, ai._lastSeenPos.x, ai._lastSeenPos.z) : 0;
+      return { held: [8], pressed: [], lookDelta: [look, 0] };
+    }
+  }
+
+  if (ai._tacMode === "sneak") {
+    const last = ai._lastSeenPos;
+    if (!last || tick >= ai._tacUntil) { ai._tacMode = null; return null; }
+    if (target) {
+      // Spotted it: strike once close; if it is looking right at us from range, stop creeping.
+      if (target.dist <= SWORD_SNEAK_STRIKE_DIST) { ai._tacMode = null; return null; }
+      const tp = target.session && target.session.playerState;
+      if (tp && Number.isFinite(tp.yaw)) {
+        const toBotYaw = Math.atan2(-(p.position.x - target.eye.x), -(p.position.z - target.eye.z));
+        if (Math.abs(_wrapAngle(toBotYaw - tp.yaw)) < 50 * DEG2RAD && target.dist < 22) { ai._tacMode = null; return null; }
+      }
+    }
+    if (!ai._tacPath || !ai._tacPath.length || tick >= (ai._tacRepathTick || 0)) {
+      ai._tacPath = navPath.findPath(_botNavGraph(), p.position, last, { snapDist: 40 }) || [];
+      ai._tacPath.push({ x: last.x, y: last.y, z: last.z });   // the last stretch, straight in
+      ai._tacRepathTick = tick + 40;
+    }
+    const step = _followPathFrame(p, ai._tacPath, false);   // walk: quieter than a sprint
+    if (step) return step;
+    ai._tacMode = null;   // reached the spot and it isn't there
+    return null;
+  }
+
+  // No tactic running. Lost sight of an engaged target: hunt it rather than freeze.
+  if (!target) {
+    if (ai._lastSeenPos) { _startSneak(ai, tick); return _swordTacticsFrame(session, target, tick); }
+    return null;
+  }
+  // Decide whether to hide.
+  if (tick - (ai._lastHideTick ?? -1e9) < SWORD_HIDE_MIN_GAP_TICKS || teleportReady) return null;
+  const tp = target.session && target.session.playerState;
+  const gunTarget = !!tp && !WEAPON_MELEE[tp.equippedWeaponId];
+  const wounded = hp <= SWORD_LOW_HP_FRACTION;
+  const want = (wounded && target.dist > SWORD_MELEE_RANGE && Math.random() < SWORD_HIDE_WOUNDED_CHANCE)
+    || (gunTarget && target.dist >= SWORD_HIDE_EXPOSED_DIST && Math.random() < SWORD_HIDE_EXPOSED_CHANCE);
+  if (!want) return null;
+  const cover = _findCoverPoint(p, target.eye);
+  if (!cover) return null;
+  ai._lastHideTick = tick;
+  ai._tacMode = "hide";
+  ai._tacUntil = tick + SWORD_HIDE_TICKS[0] + Math.floor(Math.random() * (SWORD_HIDE_TICKS[1] - SWORD_HIDE_TICKS[0]));
+  ai._tacPath = navPath.findPath(_botNavGraph(), p.position, cover, { snapDist: 40 }) || [];
+  ai._tacPath.push({ x: cover.x, y: cover.y, z: cover.z });
+  return _swordTacticsFrame(session, target, tick);
+}
+
 function _swordCombatFrame(session, curve, target, tick, sessions) {
   const ai = session._ai;
   const p = session.playerState;
@@ -6214,10 +6406,28 @@ function _swordCombatFrame(session, curve, target, tick, sessions) {
       }
     }
   }
+  // Slide into the target: crouch at sprint speed for a burst (see _swordTacticsFrame's header).
+  // While a slide is held, sprint is dropped (the client won't sprint crouched anyway) and no jump.
+  let sliding = false;
+  if (_swordTacticsEnabled(session)) {
+    const walk = (p._ps && p._ps.Qz8l93a && p._ps.Qz8l93a.Q6o3kdb) || 0.45;
+    if (tick < (ai._slideUntilTick || 0)) {
+      sliding = true;
+    } else if (p.grounded && dist > SWORD_SLIDE_MIN_DIST && dist <= SWORD_SLIDE_MAX_DIST
+        && Math.abs(_wrapAngle(toTargetYaw - p.yaw)) < 30 * DEG2RAD
+        && _horizSpeed(p) >= walk * 1.15
+        && tick - (ai._lastSlideTick ?? -1e9) >= SWORD_SLIDE_GAP_TICKS
+        && Math.random() < SWORD_SLIDE_CHANCE) {
+      ai._slideUntilTick = tick + SWORD_SLIDE_TICKS;
+      ai._lastSlideTick = tick;
+      sliding = true;
+    }
+    if (sliding) { held = held.filter((k) => k !== 7); held.push(8); }
+  }
   // Jump while closing or fighting, for unpredictability — sword bots are inherently the
   // aggressive, hard-to-pin archetype, so this is not level-gated the way the gun bots' strafe-jump
   // is (see driveBotFrame's plain-bot branch).
-  if (p.grounded && Math.random() < COMBAT_JUMP_CHANCE) pressed.push(4);
+  if (!sliding && p.grounded && Math.random() < COMBAT_JUMP_CHANCE) pressed.push(4);
 
   // ── Reactive dodging — gun line-of-fire and live enemy ordnance ──────────────────────────────
   // Independent of which enemy is currently the melee target: a THIRD player's gunfire, or anyone's
@@ -6293,7 +6503,13 @@ function _swordCombatFrame(session, curve, target, tick, sessions) {
       ex = perpX * side; ez = perpZ * side;
     }
     for (const key of _bodyRelativeEscapeKeys(p, ex, ez)) held.push(key);
-    if (p.grounded && Math.random() < SWORD_DODGE_JUMP_CHANCE) pressed.push(4);
+    const walkSpd = (p._ps && p._ps.Qz8l93a && p._ps.Qz8l93a.Q6o3kdb) || 0.45;
+    if (_swordTacticsEnabled(session) && gunThreat && !explosiveThreat && p.grounded && !sliding
+        && _horizSpeed(p) >= walkSpd * 1.15 && tick - (ai._lastSlideTick ?? -1e9) >= SWORD_SLIDE_GAP_TICKS) {
+      // slide sideways out of the aim line: a low, fast target
+      ai._slideUntilTick = tick + SWORD_SLIDE_TICKS; ai._lastSlideTick = tick;
+      held = held.filter((k) => k !== 7); held.push(8);
+    } else if (p.grounded && Math.random() < SWORD_DODGE_JUMP_CHANCE) pressed.push(4);
   }
 
   // ── Throwables — HE / Sticky (offense) and Impulse (defensive space-buying). At most one throw
@@ -10357,7 +10573,7 @@ let GAME_MODE = S.define({
       + "bot waves, no respawn, no PvP — see the other Survival settings for the wave curve). "
       + "Switching modes mid-session takes effect on the NEXT round (startNewRound resets the "
       + "wave clock and every player's out-state). \"sniper_shotgun\": Sniper + Shotgun + sword; \"swords\": "
-      + "the sword only at 1.5x movement speed.",
+      + "the sword only, on normal deathmatch movement.",
 }, (v) => {
   GAME_MODE = v;
   // Entering survival resets bot damage to a gentler default than deathmatch's 1.0 — a lobby full
@@ -12574,11 +12790,21 @@ function startServer() {
     // instead of the gun bots' plant-and-strafe branch below. It computes aim internally, so the
     // shared _aimAndFire call further down must be SKIPPED here — calling it twice in the same tick
     // would advance the aim-noise random walk twice, silently doubling its drift rate.
+    if (session.isSwordBot && !ai.targetId && ai._tacMode) {
+      // Hiding or hunting means NOT seeing the target, so its drop timer runs out mid-tactic — keep
+      // going until the tactic itself ends (or a new target turns up and takes over).
+      const tac = _swordTacticsFrame(session, current, tick);
+      if (tac) return [dtSeconds, [tac.held, tac.pressed, [], tac.lookDelta]];
+    }
     if (session.isSwordBot && ai.targetId) {
+      const tac = _swordTacticsFrame(session, current, tick);
+      if (tac) return [dtSeconds, [tac.held, tac.pressed, [], tac.lookDelta]];
       const sw = _swordCombatFrame(session, curve, current, tick, liveSessions);
       return [dtSeconds, [sw.held, sw.pressed, sw.released, sw.lookDelta]];
     }
 
+    if (session.isSwordBot && ai._tacMode) { ai._tacMode = null; ai._tacPath = null; }
+    if (session.isSwordBot) ai._lastSeenPos = null;
     const { lookDelta: aimLook, fire } = _aimAndFire(session, curve, current, dtSeconds, tick);
 
     let held = [];

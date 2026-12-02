@@ -21704,48 +21704,35 @@ var EvioSim = (() => {
   }
 
   // sim/bot_difficulty.js
-  function easeOut(t2) {
-    return 1 - Math.pow(1 - t2, 2);
+  var SKILL_CURVE_K = 2;
+  function expSkill(level) {
+    const clamped = Math.max(1, Math.min(10, Number(level) || 5));
+    const x2 = (clamped - 1) / 9;
+    return { clamped, s: (Math.exp(SKILL_CURVE_K * x2) - 1) / (Math.exp(SKILL_CURVE_K) - 1) };
   }
   function lerp(a2, b2, t2) {
     return a2 + (b2 - a2) * t2;
   }
   function curveForLevel(level) {
-    const clamped = Math.max(1, Math.min(10, Number(level) || 5));
-    const t2 = easeOut((clamped - 1) / 9);
-    const tAccuracy = (clamped - 1) / 9;
+    const { clamped, s: s2 } = expSkill(level);
     return {
       level: clamped,
-      // Time from first LOS on a target to the first aim/fire response. A bot that could instantly
-      // snap its aim toward a target the moment it appears would read as robotic no matter how sloppy
-      // its actual aim was afterward — reaction time is what makes low levels feel human, not just bad.
-      reactionMs: lerp(700, 150, t2),
-      // Angular noise added to the true bearing to the target, in degrees (half-angle of a cone around
-      // the true aim point). Never fully zero — see aimConeFloorDeg — so even a level-10 bot keeps a
-      // small permanent wobble and never reads as laser-perfect.
-      // Level-1 endpoint widened from 12° to 25° — a low-level gun bot should be genuinely SLOPPY
-      // (miss a standing target from any real distance more often than not), not just "a bit worse
-      // than a good bot". 12° still landed suspiciously close to a real hit most of the time at
-      // typical engagement ranges; 25° is wide enough that a fresh bot actually reads as a beginner.
-      // The level-10 endpoint (1.5°) is untouched — top difficulty is unchanged.
-      aimConeInitialDeg: lerp(25, 1.5, tAccuracy),
-      aimConeFloorDeg: 0.5,
-      // The cone shrinks toward its floor the longer the SAME target has been continuously tracked,
-      // as exp(-ticksTracking * tickMs / tau). Higher level locks on faster (smaller tau).
-      lockOnTauMs: lerp(2e3, 300, t2),
-      // Maximum yaw/pitch change per second — bounds how fast the aim solution can physically catch up
-      // to a moving target, independently of the cone noise above (a wide-open cone still can't outrun
-      // a hard strafe if the turn rate itself is slow).
-      turnRateDegPerSec: lerp(90, 380, t2),
-      // How long a target must be lost (LOS broken, or dead) before the bot drops it and looks for
-      // someone else, in ms. Short at high level — it notices a flank faster than it forgets one.
-      targetDropMs: lerp(1200, 400, t2),
-      // Probability, re-rolled periodically while actively fighting, of juking sideways rather than
-      // standing still and shooting. This is the "movement under fire" axis — raised the floor from
-      // 0.15 to 0.35 (a level-1 bot used to stand dead still 85% of the time while fighting, which read
-      // as inert/broken rather than "just bad at combat"; it still moves noticeably less than a high
-      // level, just not near-frozen).
-      strafeProbability: lerp(0.35, 0.85, t2)
+      skill: s2,
+      // Time from first LOS on a target to the first aim/fire response. Reaction time is what makes
+      // low levels feel human, not just bad aim.
+      reactionMs: lerp(1600, 150, s2),
+      // Angular noise around the true bearing, in degrees (half-angle). Starts at aimConeInitialDeg on
+      // a fresh target and shrinks toward aimConeFloorDeg while tracking it (lockOnTauMs).
+      aimConeInitialDeg: lerp(40, 1.5, s2),
+      aimConeFloorDeg: lerp(12, 0.5, s2),
+      lockOnTauMs: lerp(3500, 300, s2),
+      // Maximum yaw/pitch change per second — how fast the aim can catch a moving target at all.
+      turnRateDegPerSec: lerp(55, 380, s2),
+      // How long a target must be lost before the bot drops it, in ms.
+      targetDropMs: lerp(1400, 400, s2),
+      // Chance, re-rolled every 1-2 s while fighting, of strafing instead of standing still.
+      strafeProbability: lerp(0.35, 0.85, s2)
+      // floor kept at 0.35: a level-1 bot that stands frozen reads as broken
     };
   }
 
@@ -24603,7 +24590,10 @@ var EvioSim = (() => {
   var MODES_WITHOUT_MAP_TELEPORTERS = /* @__PURE__ */ new Set(["survival", "survival_earn"]);
   var MODE_LOADOUTS = {
     sniper_shotgun: { weapons: [6, 7], disableAllWeaponSpawns: true },
-    swords: { weapons: [], disableAllWeaponSpawns: true, movementSpeedMod: 1.5 }
+    // Official swords mode sets movementSpeedMod 1.5; we deliberately keep DEATHMATCH movement (players
+    // know it). The client takes its speed from our wire fields (118/121), so leaving the modifier out
+    // here is all it takes. Put `movementSpeedMod: 1.5` back for the official feel.
+    swords: { weapons: [], disableAllWeaponSpawns: true }
   };
   function modeMovementSpeedMod() {
     const m2 = MODE_LOADOUTS[GAME_MODE];
@@ -25003,6 +24993,7 @@ var EvioSim = (() => {
       if (!s2.accepted) continue;
       const v2 = s2.playerState;
       if (!v2 || !v2.position || v2.deathStateTimer > 0 || v2.healthPoints <= 0) continue;
+      if (_botEffectShielded(ownerSid, s2, sessions)) continue;
       if (weaponType === 176 && v2._survIsBoss && !SURVIVAL_OFFICIAL.tripMinesKillBosses) continue;
       const qx = Math.max(v2.position.x - 0.5, Math.min(blastPos.x, v2.position.x + 0.5));
       const qy = Math.max(v2.position.y, Math.min(blastPos.y, v2.position.y + 2));
@@ -25085,12 +25076,20 @@ var EvioSim = (() => {
       };
     }
   }
+  function _botEffectShielded(ownerSid, victimSession, sessions) {
+    if (!victimSession || !victimSession.isBot) return false;
+    if (BOT_FRIENDLY_FIRE && GAME_MODE !== "survival") return false;
+    const owner = sessions && typeof sessions.get === "function" ? sessions.get(ownerSid) : null;
+    if (!owner || !owner.isBot || owner === victimSession) return false;
+    return true;
+  }
   function nearestEnemyWithin(point, radius, ownerSid, sessions) {
     let best = null, bestD = radius;
     for (const s2 of sessions.values()) {
       if (!s2.accepted) continue;
       const p2 = s2.playerState;
       if (!p2 || !p2.position || p2._ownerSid === ownerSid) continue;
+      if (_botEffectShielded(ownerSid, s2, sessions)) continue;
       if (p2.deathStateTimer > 0 || p2.healthPoints <= 0) continue;
       const d2 = Math.hypot(p2.position.x - point.x, p2.position.y + 1 - point.y, p2.position.z - point.z);
       if (d2 <= bestD) {
@@ -25112,6 +25111,7 @@ var EvioSim = (() => {
       if (!s2.accepted) continue;
       const p2 = s2.playerState;
       if (!p2 || !p2.position || p2._ownerSid === ownerSid) continue;
+      if (_botEffectShielded(ownerSid, s2, sessions)) continue;
       if (p2.deathStateTimer > 0 || p2.healthPoints <= 0) continue;
       for (const hy of [0.2, 1, 1.8]) {
         if (pointToSegDist(p2.position.x, p2.position.y + hy, p2.position.z, ray, len) <= radius) return p2;
@@ -25201,9 +25201,10 @@ var EvioSim = (() => {
       qt6bqft: null
     });
   }
-  function applyFlashBlind(flashPos, sessions) {
+  function applyFlashBlind(flashPos, sessions, ownerSid) {
     for (const s2 of sessions.values()) {
       if (!s2.accepted) continue;
+      if (_botEffectShielded(ownerSid, s2, sessions)) continue;
       const p2 = s2.playerState;
       if (!p2 || !p2.position) continue;
       const eyeY = p2.position.y + (p2.crouching ? 1 : 2);
@@ -25252,9 +25253,10 @@ var EvioSim = (() => {
   }, (v2) => {
     IMPULSE_STRENGTH = v2;
   });
-  function applyImpulse(blastPos, sessions) {
+  function applyImpulse(blastPos, sessions, ownerSid) {
     for (const s2 of sessions.values()) {
       if (!s2.accepted) continue;
+      if (_botEffectShielded(ownerSid, s2, sessions)) continue;
       const p2 = s2.playerState;
       const ps2 = p2 && p2._ps;
       if (!ps2 || !ps2.Qyaswvo || !p2.position) continue;
@@ -25478,9 +25480,9 @@ var EvioSim = (() => {
       }
       if (g2.fuse <= 0) {
         if (!g2.detonated) {
-          if (g2.type === 53) applyFlashBlind(g2.pos, sessions);
+          if (g2.type === 53) applyFlashBlind(g2.pos, sessions, g2.ownerSid);
           else if (g2.type === 355) {
-            applyImpulse(g2.pos, sessions);
+            applyImpulse(g2.pos, sessions, g2.ownerSid);
             disableNearbyGrenades(g2.pos, IMPULSE_AOE, key);
           } else if (g2.combat && (g2.combat.behavior === "timer" || g2.combat.behavior === "sticky")) {
             applyExplosionDamage(g2.pos, g2.combat.dmg, g2.combat.aoe, g2.ownerSid, g2.type, sessions);
@@ -25564,11 +25566,11 @@ var EvioSim = (() => {
           if (g2.type === 52) {
             g2.qt6bqft = g2.spawnTick;
           } else if (g2.type === 53) {
-            applyFlashBlind(g2.pos, sessions);
+            applyFlashBlind(g2.pos, sessions, g2.ownerSid);
             activeEntities.delete(key);
             removedEntityKeys.push(key);
           } else if (g2.type === 355) {
-            applyImpulse(g2.pos, sessions);
+            applyImpulse(g2.pos, sessions, g2.ownerSid);
             disableNearbyGrenades(g2.pos, IMPULSE_AOE, key);
             g2.detonated = true;
             g2.fuse = IMPULSE_LINGER_TICKS;
@@ -25984,13 +25986,13 @@ var EvioSim = (() => {
     key: "botDamageMult",
     env: "EVIO_BOT_DAMAGE_MULT",
     type: "number",
-    def: 1,
+    def: 0.2,
     min: 0,
     max: 5,
     step: 0.05,
     category: "Bots",
     label: "Bot damage multiplier",
-    desc: "Extra multiplier applied ONLY to damage a BOT deals (checked via the shooter's owning session, applyHit) \u2014 stacks with dmgGlobalMult/lobbyDamageMult, which still apply to everyone. Lower it to make bots less lethal for a softer lobby without touching real-player damage, or raise it for bots that hit harder without changing their aim/reaction skill (botLevel/bot_difficulty.js stays purely about accuracy and movement)."
+    desc: "Multiplier on ALL damage a BOT deals outside survival \u2014 gun, sword and grenade alike. Default 0.2 = official BOT_DAMAGE_MODIFIER (takeDamage multiplies every bot's damage by it; survival bots use their own per-wave multiplier instead). Stacks with dmgGlobalMult/lobbyDamageMult, which still apply to everyone. Lower it to make bots less lethal for a softer lobby without touching real-player damage, or raise it for bots that hit harder without changing their aim/reaction skill (botLevel/bot_difficulty.js stays purely about accuracy and movement)."
   }, (v2) => {
     BOT_DAMAGE_MULT = v2;
   });
@@ -25998,10 +26000,10 @@ var EvioSim = (() => {
     key: "botFriendlyFire",
     env: "EVIO_BOT_FRIENDLY_FIRE",
     type: "bool",
-    def: true,
+    def: false,
     category: "Bots",
     label: "Bots can damage each other",
-    desc: "OFF blocks damage between two DIFFERENT bots entirely \u2014 checked via each side's owning session (applyDamage), the same resolution botDamageMult uses. A bot vs a real player is never affected, and a bot's own self-damage (a fall, its own grenade going off nearby) is never affected either \u2014 this only ever blocks bot-on-bot. ON (default) matches every other player: bots can kill each other same as anyone."
+    desc: "OFF blocks damage between two DIFFERENT bots entirely \u2014 checked via each side's owning session (applyDamage), the same resolution botDamageMult uses. A bot vs a real player is never affected, and a bot's own self-damage (a fall, its own grenade going off nearby) is never affected either \u2014 this only ever blocks bot-on-bot. OFF (default) also stops a bot's grenade/impulse/flash knockback, blinding and mine triggers on other bots. ON: bots can kill each other same as anyone."
   }, (v2) => {
     BOT_FRIENDLY_FIRE = v2;
   });
@@ -26243,6 +26245,8 @@ var EvioSim = (() => {
     if (attacker && attacker !== victim && Number.isFinite(attacker._survDmgMult)) {
       amount *= attacker._survDmgMult;
       if (Number.isFinite(attacker._survDmgCap)) amount = Math.min(amount, attacker._survDmgCap);
+    } else if (attacker && (attacker.isBot || opts && opts.attackerIsBot) && GAME_MODE !== "survival") {
+      amount *= BOT_DAMAGE_MULT;
     }
     let o2 = amount * DAMAGE_SCALE;
     if (Number.isFinite(victim._survHpMult) && victim._survHpMult > 0) o2 /= victim._survHpMult;
@@ -26723,8 +26727,7 @@ var EvioSim = (() => {
     if (!(baseDmg > 0)) return;
     const critMult = hit.headshot ? WEAPON_HEADSHOT_MULT[shooter.equippedWeaponId] || HEADSHOT_MULT : 1;
     const shooterSession = sessions.get(shooter._ownerSid);
-    const botMult = shooterSession && shooterSession.isBot && !Number.isFinite(shooter._survDmgMult) ? BOT_DAMAGE_MULT : 1;
-    const damage = baseDmg * DMG_GLOBAL_MULT * critMult * LOBBY_DAMAGE_MULT * botMult * survivalTierDmgMult(shooter, shooter.equippedWeaponId);
+    const damage = baseDmg * DMG_GLOBAL_MULT * critMult * LOBBY_DAMAGE_MULT * survivalTierDmgMult(shooter, shooter.equippedWeaponId);
     const victimSession = sessions.get(victim._ownerSid);
     const wdef = (WEAPON_DB && (WEAPON_DB.dataById || WEAPON_DB))[shooter.equippedWeaponId] || {};
     let topKills = 0, alive = 0;
@@ -27487,6 +27490,156 @@ var EvioSim = (() => {
     if (Math.abs(fwdDot) > 0.25) keys.push(fwdDot > 0 ? 0 : 1);
     return keys;
   }
+  var SWORD_SLIDE_MAX_DIST = 13;
+  var SWORD_SLIDE_MIN_DIST = 5.5;
+  var SWORD_SLIDE_TICKS = 14;
+  var SWORD_SLIDE_GAP_TICKS = 55;
+  var SWORD_SLIDE_CHANCE = 0.25;
+  var SWORD_HIDE_WOUNDED_CHANCE = 0.05;
+  var SWORD_HIDE_EXPOSED_CHANCE = 0.015;
+  var SWORD_HIDE_EXPOSED_DIST = 16;
+  var SWORD_HIDE_MIN_GAP_TICKS = 200;
+  var SWORD_HIDE_TICKS = [60, 110];
+  var SWORD_HIDE_HEALED = 0.8;
+  var SWORD_SNEAK_TICKS = 160;
+  var SWORD_SNEAK_STRIKE_DIST = 9;
+  var SWORD_COVER_MIN = 4;
+  var SWORD_COVER_MAX = 26;
+  var SWORD_COVER_RAYS = 48;
+  function _swordTacticsEnabled(session) {
+    return !session.isSurvivalBot;
+  }
+  function _findCoverPoint(p2, threatEye) {
+    const graph = _botNavGraph();
+    if (!graph.nodes.length || !threatEye) return null;
+    const cands = [];
+    for (const n3 of graph.nodes) {
+      if (n3.tag && n3.tag !== "Ground") continue;
+      const d2 = Math.hypot(n3.x - p2.position.x, n3.z - p2.position.z);
+      if (d2 < SWORD_COVER_MIN || d2 > SWORD_COVER_MAX) continue;
+      if (Math.hypot(n3.x - threatEye.x, n3.z - threatEye.z) < Math.hypot(p2.position.x - threatEye.x, p2.position.z - threatEye.z) - 2) continue;
+      cands.push({ n: n3, d: d2 });
+    }
+    cands.sort((a2, b2) => a2.d - b2.d);
+    let rays = 0;
+    for (const { n: n3 } of cands) {
+      if (++rays > SWORD_COVER_RAYS) break;
+      const ty = (Number.isFinite(n3.y) ? n3.y : p2.position.y) + STAND_EYE_Y;
+      const dx = n3.x - threatEye.x, dy = ty - threatEye.y, dz = n3.z - threatEye.z;
+      const len = Math.hypot(dx, dy, dz);
+      if (len < 0.01) continue;
+      const hit = physics_extracted_default.raycastWorld(physics_world_default.world, threatEye.x, threatEye.y, threatEye.z, dx, dy, dz, len);
+      if (!hit) continue;
+      if (Math.hypot(hit.x - threatEye.x, hit.y - threatEye.y, hit.z - threatEye.z) >= len - 0.75) continue;
+      return n3;
+    }
+    return null;
+  }
+  function _followPathFrame(p2, path2, sprint) {
+    while (path2.length && Math.hypot(path2[0].x - p2.position.x, path2[0].z - p2.position.z) < 2) path2.shift();
+    if (!path2.length) return null;
+    const wp = path2[0];
+    const dx = wp.x - p2.position.x, dz = wp.z - p2.position.z;
+    const desiredYaw = Math.atan2(-dx, -dz);
+    const maxStep = 220 * DEG2RAD * (TICK_MS / 1e3);
+    const dYaw = Math.max(-maxStep, Math.min(maxStep, _wrapAngle(desiredYaw - p2.yaw)));
+    const scale = typeof LOOK_SCALE === "number" && LOOK_SCALE ? LOOK_SCALE : 1;
+    const moving = Math.abs(_wrapAngle(desiredYaw - p2.yaw)) < 60 * DEG2RAD;
+    return { held: moving ? sprint ? [0, 7] : [0] : [], pressed: [], lookDelta: [dYaw / scale, 0] };
+  }
+  function _turnToward(p2, x2, z2) {
+    const desiredYaw = Math.atan2(-(x2 - p2.position.x), -(z2 - p2.position.z));
+    const maxStep = 220 * DEG2RAD * (TICK_MS / 1e3);
+    const dYaw = Math.max(-maxStep, Math.min(maxStep, _wrapAngle(desiredYaw - p2.yaw)));
+    const scale = typeof LOOK_SCALE === "number" && LOOK_SCALE ? LOOK_SCALE : 1;
+    return dYaw / scale;
+  }
+  function _horizSpeed(p2) {
+    const v2 = p2._ps && p2._ps.Qyaswvo || p2.velocity;
+    return v2 ? Math.hypot(v2.x, v2.z) : 0;
+  }
+  function _startSneak(ai3, tick) {
+    ai3._tacMode = "sneak";
+    ai3._tacUntil = tick + SWORD_SNEAK_TICKS;
+    ai3._tacPath = null;
+    ai3._tacRepathTick = 0;
+  }
+  function _swordTacticsFrame(session, target, tick) {
+    if (!_swordTacticsEnabled(session)) return null;
+    const ai3 = session._ai, p2 = session.playerState;
+    if (!p2 || !p2.position) return null;
+    if (target) {
+      const tp3 = target.session && target.session.playerState;
+      ai3._lastSeenPos = { x: target.eye.x, y: target.eye.y, z: target.eye.z };
+      ai3._lastSeenTargetYaw = tp3 ? tp3.yaw : null;
+    }
+    const hp2 = Number.isFinite(p2.healthPoints) ? p2.healthPoints : 1;
+    const teleportReady = _abilityCharge(p2, "Qctsdxd") >= 0.2;
+    if (ai3._tacMode === "hide") {
+      const cornered = target && target.dist <= SWORD_MELEE_RANGE * 1.5;
+      if (tick >= ai3._tacUntil || cornered || hp2 >= SWORD_HIDE_HEALED) {
+        ai3._tacMode = null;
+        if (!cornered && hp2 > SWORD_LOW_HP_FRACTION) _startSneak(ai3, tick);
+        else return null;
+      } else {
+        const step = ai3._tacPath ? _followPathFrame(p2, ai3._tacPath, true) : null;
+        if (step) return step;
+        const look = ai3._lastSeenPos ? _turnToward(p2, ai3._lastSeenPos.x, ai3._lastSeenPos.z) : 0;
+        return { held: [8], pressed: [], lookDelta: [look, 0] };
+      }
+    }
+    if (ai3._tacMode === "sneak") {
+      const last = ai3._lastSeenPos;
+      if (!last || tick >= ai3._tacUntil) {
+        ai3._tacMode = null;
+        return null;
+      }
+      if (target) {
+        if (target.dist <= SWORD_SNEAK_STRIKE_DIST) {
+          ai3._tacMode = null;
+          return null;
+        }
+        const tp3 = target.session && target.session.playerState;
+        if (tp3 && Number.isFinite(tp3.yaw)) {
+          const toBotYaw = Math.atan2(-(p2.position.x - target.eye.x), -(p2.position.z - target.eye.z));
+          if (Math.abs(_wrapAngle(toBotYaw - tp3.yaw)) < 50 * DEG2RAD && target.dist < 22) {
+            ai3._tacMode = null;
+            return null;
+          }
+        }
+      }
+      if (!ai3._tacPath || !ai3._tacPath.length || tick >= (ai3._tacRepathTick || 0)) {
+        ai3._tacPath = findPath(_botNavGraph(), p2.position, last, { snapDist: 40 }) || [];
+        ai3._tacPath.push({ x: last.x, y: last.y, z: last.z });
+        ai3._tacRepathTick = tick + 40;
+      }
+      const step = _followPathFrame(p2, ai3._tacPath, false);
+      if (step) return step;
+      ai3._tacMode = null;
+      return null;
+    }
+    if (!target) {
+      if (ai3._lastSeenPos) {
+        _startSneak(ai3, tick);
+        return _swordTacticsFrame(session, target, tick);
+      }
+      return null;
+    }
+    if (tick - (ai3._lastHideTick ?? -1e9) < SWORD_HIDE_MIN_GAP_TICKS || teleportReady) return null;
+    const tp2 = target.session && target.session.playerState;
+    const gunTarget = !!tp2 && !WEAPON_MELEE[tp2.equippedWeaponId];
+    const wounded = hp2 <= SWORD_LOW_HP_FRACTION;
+    const want = wounded && target.dist > SWORD_MELEE_RANGE && Math.random() < SWORD_HIDE_WOUNDED_CHANCE || gunTarget && target.dist >= SWORD_HIDE_EXPOSED_DIST && Math.random() < SWORD_HIDE_EXPOSED_CHANCE;
+    if (!want) return null;
+    const cover = _findCoverPoint(p2, target.eye);
+    if (!cover) return null;
+    ai3._lastHideTick = tick;
+    ai3._tacMode = "hide";
+    ai3._tacUntil = tick + SWORD_HIDE_TICKS[0] + Math.floor(Math.random() * (SWORD_HIDE_TICKS[1] - SWORD_HIDE_TICKS[0]));
+    ai3._tacPath = findPath(_botNavGraph(), p2.position, cover, { snapDist: 40 }) || [];
+    ai3._tacPath.push({ x: cover.x, y: cover.y, z: cover.z });
+    return _swordTacticsFrame(session, target, tick);
+  }
   function _swordCombatFrame(session, curve, target, tick, sessions) {
     const ai3 = session._ai;
     const p2 = session.playerState;
@@ -27520,7 +27673,22 @@ var EvioSim = (() => {
         }
       }
     }
-    if (p2.grounded && Math.random() < COMBAT_JUMP_CHANCE) pressed.push(4);
+    let sliding = false;
+    if (_swordTacticsEnabled(session)) {
+      const walk = p2._ps && p2._ps.Qz8l93a && p2._ps.Qz8l93a.Q6o3kdb || 0.45;
+      if (tick < (ai3._slideUntilTick || 0)) {
+        sliding = true;
+      } else if (p2.grounded && dist > SWORD_SLIDE_MIN_DIST && dist <= SWORD_SLIDE_MAX_DIST && Math.abs(_wrapAngle(toTargetYaw - p2.yaw)) < 30 * DEG2RAD && _horizSpeed(p2) >= walk * 1.15 && tick - (ai3._lastSlideTick ?? -1e9) >= SWORD_SLIDE_GAP_TICKS && Math.random() < SWORD_SLIDE_CHANCE) {
+        ai3._slideUntilTick = tick + SWORD_SLIDE_TICKS;
+        ai3._lastSlideTick = tick;
+        sliding = true;
+      }
+      if (sliding) {
+        held = held.filter((k2) => k2 !== 7);
+        held.push(8);
+      }
+    }
+    if (!sliding && p2.grounded && Math.random() < COMBAT_JUMP_CHANCE) pressed.push(4);
     const gunThreat = _findGunLineThreat(session, sessions);
     const explosiveThreat = _findExplosiveThreat(session);
     let dodgingByTeleport = false;
@@ -27564,7 +27732,13 @@ var EvioSim = (() => {
         ez = perpZ * side;
       }
       for (const key of _bodyRelativeEscapeKeys(p2, ex, ez)) held.push(key);
-      if (p2.grounded && Math.random() < SWORD_DODGE_JUMP_CHANCE) pressed.push(4);
+      const walkSpd = p2._ps && p2._ps.Qz8l93a && p2._ps.Qz8l93a.Q6o3kdb || 0.45;
+      if (_swordTacticsEnabled(session) && gunThreat && !explosiveThreat && p2.grounded && !sliding && _horizSpeed(p2) >= walkSpd * 1.15 && tick - (ai3._lastSlideTick ?? -1e9) >= SWORD_SLIDE_GAP_TICKS) {
+        ai3._slideUntilTick = tick + SWORD_SLIDE_TICKS;
+        ai3._lastSlideTick = tick;
+        held = held.filter((k2) => k2 !== 7);
+        held.push(8);
+      } else if (p2.grounded && Math.random() < SWORD_DODGE_JUMP_CHANCE) pressed.push(4);
     }
     if (!teleported) {
       const impulseCharge = _abilityCharge(p2, "Qctsdxa");
@@ -30630,7 +30804,7 @@ ${match.mapThumbUrl || ""}`;
     def: "deathmatch",
     category: "Survival",
     label: "Game mode",
-    desc: `"deathmatch" (default, respawn-on-timer, PvP) or "survival" (co-op vs. escalating bot waves, no respawn, no PvP \u2014 see the other Survival settings for the wave curve). Switching modes mid-session takes effect on the NEXT round (startNewRound resets the wave clock and every player's out-state). "sniper_shotgun": Sniper + Shotgun + sword; "swords": the sword only at 1.5x movement speed.`
+    desc: `"deathmatch" (default, respawn-on-timer, PvP) or "survival" (co-op vs. escalating bot waves, no respawn, no PvP \u2014 see the other Survival settings for the wave curve). Switching modes mid-session takes effect on the NEXT round (startNewRound resets the wave clock and every player's out-state). "sniper_shotgun": Sniper + Shotgun + sword; "swords": the sword only, on normal deathmatch movement.`
   }, (v2) => {
     GAME_MODE = v2;
     if (v2 === "survival") set("botDamageMult", 0.2, "survival-mode-default");
@@ -32374,10 +32548,21 @@ ${match.mapThumbUrl || ""}`;
         session.playerState._viewPrevServerTick = tick - latencyTicks - 1;
       }
       const { current } = _updateBotTarget(session, liveSessions, curve, tick);
+      if (session.isSwordBot && !ai3.targetId && ai3._tacMode) {
+        const tac = _swordTacticsFrame(session, current, tick);
+        if (tac) return [dtSeconds, [tac.held, tac.pressed, [], tac.lookDelta]];
+      }
       if (session.isSwordBot && ai3.targetId) {
+        const tac = _swordTacticsFrame(session, current, tick);
+        if (tac) return [dtSeconds, [tac.held, tac.pressed, [], tac.lookDelta]];
         const sw = _swordCombatFrame(session, curve, current, tick, liveSessions);
         return [dtSeconds, [sw.held, sw.pressed, sw.released, sw.lookDelta]];
       }
+      if (session.isSwordBot && ai3._tacMode) {
+        ai3._tacMode = null;
+        ai3._tacPath = null;
+      }
+      if (session.isSwordBot) ai3._lastSeenPos = null;
       const { lookDelta: aimLook, fire } = _aimAndFire(session, curve, current, dtSeconds, tick);
       let held = [];
       let pressed = [];
