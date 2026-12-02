@@ -1440,6 +1440,19 @@ let INTERMISSION_FREEZE = S.define({
       + "prediction on the same rule and there is nothing to reconcile when the round restarts.",
 }, (v) => { INTERMISSION_FREEZE = v; });
 
+// Official rounds go scoreboard (state 1) -> a short WAITING phase (state 3: "Waiting for players",
+// everyone out of the world) -> everyone spawns as play (state 0) starts. Watched on an official
+// team_deathmatch room: 20-45 ticks of state 3, with the round clock (7) already at the full length
+// and gameStartedAt (298) at 999999 until play starts, when it becomes that tick. Survival keeps its
+// own flow (its run ends when the team is wiped).
+let ROUND_WAIT_TICKS = S.define({
+  key: "roundWaitTicks", env: "EVIO_ROUND_WAIT_TICKS", type: "int", def: 30, min: 0, max: 400,
+  category: "Gameplay", label: "Waiting phase before a round (ticks)",
+  desc: "After the scoreboard, this many ticks of 'Waiting for players' (match state 3) before everyone "
+      + "spawns and the round starts (official ~20-45). 0 = straight from the scoreboard into play.",
+}, (v) => { ROUND_WAIT_TICKS = v; });
+const MATCH_STATE_WAITING = 3;
+
 let ROUND_END_GAMEMODE = S.define({
   key: "roundEndGameMode", env: "EVIO_ROUND_END_GAMEMODE", type: "int", def: 1, min: 0, max: 5,
   category: "Gameplay", label: "Round-end gameMode",
@@ -2412,7 +2425,16 @@ function handleChatEvent(session, sessions, arg) {
   if (typeof session.clanImgUrl === "string" && session.clanImgUrl) {
     entry.insignia = session.clanImgUrl.replace(/^https?:\/\/ev\.io/i, "");
   }
-  if (arg && arg.team !== undefined && arg.team !== null) entry.team = arg.team;
+  // Team chat (client sendChatMessage({msg, team: true}) in a teamChat mode): only the sender's team
+  // receives it, and `team` makes the client file it under channel-team with a "[team]" prefix.
+  const wantsTeam = !!(arg && arg.team);
+  if (wantsTeam && isTeamMode() && (session.teamId === 1 || session.teamId === 2)) {
+    entry.team = session.teamId;
+    const line = "~0`" + JSON.stringify(entry);
+    for (const s of sessions.values()) if (s && s.accepted && s.teamId === session.teamId) safeSend(s.ws, line);
+    console.log(`[evio-local] team${session.teamId} chat <${session.displayName}> ${text.slice(0, 120)}`);
+    return false;
+  }
 
   broadcastChat(sessions, entry);
   console.log(`[evio-local] chat <${session.displayName}> ${text.slice(0, 120)}`);
@@ -2652,7 +2674,7 @@ function syncTeams(sessions) {
   // humans first, so a bot never takes the slot a joining human should balance into
   for (const s of [...live.filter((x) => !x.isBot), ...live.filter((x) => x.isBot)]) {
     if (s._tdmTeam && (s.teamId === 1 || s.teamId === 2)) { if (s.playerState.teamId !== s.teamId) s.playerState.teamId = s.teamId; continue; }
-    const t = count[1] <= count[2] ? 1 : 2;
+    const t = count[1] < count[2] ? 1 : count[2] < count[1] ? 2 : (Math.random() < 0.5 ? 1 : 2);
     setTeam(s, t); s._tdmTeam = true; count[t]++;
   }
   while (Math.abs(count[1] - count[2]) > 1) {
@@ -2662,11 +2684,12 @@ function syncTeams(sessions) {
     setTeam(b, 3 - big); count[big]--; count[3 - big]++;
   }
 }
-// New round: deal the bots out again (official reshuffles them), humans stay put.
-function reshuffleBotTeams(sessions) {
-  const bots = [...sessions.values()].filter((s) => s && s.isBot && s._tdmTeam);
-  for (let i = bots.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [bots[i], bots[j]] = [bots[j], bots[i]]; }
-  for (const b of bots) b._tdmTeam = false;
+// New round: deal everyone out again (official moved a human between teams at a round start too).
+// Humans are spread first so they end up evenly split, then the bots fill the teams to even.
+function reshuffleTeams(sessions) {
+  const all = [...sessions.values()].filter((s) => s && s.accepted && s.playerState);
+  for (let i = all.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [all[i], all[j]] = [all[j], all[i]]; }
+  for (const s of all) s._tdmTeam = false;
   syncTeams(sessions);
 }
 
@@ -6800,10 +6823,34 @@ function _distance(a, b) {
 // with its effects: the emitter reports 91 = 4 for as long as that timer runs, so a player who clicked
 // to play was told "you are dead" for RESPAWN_TICKS (60 ticks = 3s) and the client showed the DEATH
 // CAMERA (:53226) throughout. That was the 2-3 second spectator-like view on entering the match.
+// Official getSpawnPoint (it ships in the client bundle): of the neutral spawns, the one whose
+// NEAREST living enemy is farthest away — an enemy being anyone alive and in play who is on team 0
+// or on another team. Teammates do not count, so in a team mode you spawn away from the other team,
+// not away from your own. With nobody to avoid it is the first spawn, as official.
+function pickSpawnFor(p, sessions) {
+  const spawns = activeSpawnPoints();
+  if (!spawns || !spawns.length) return null;
+  const myTeam = p && (p.teamId === 1 || p.teamId === 2) ? p.teamId : 0;
+  const enemies = [];
+  if (sessions) for (const s of sessions.values()) {
+    const q = s && s.accepted && s.playerState;
+    if (!q || q === p || !q.position || q._holdForPlay) continue;
+    if (!(q.healthPoints > 0) || q.deathStateTimer > 0) continue;
+    if (myTeam !== 0 && q.teamId === myTeam) continue;
+    enemies.push(q.position);
+  }
+  let best = spawns[0], bestD = -999999;
+  for (const sp of spawns) {
+    let near = 99999999;
+    for (const e of enemies) { const d = (sp.x - e.x) ** 2 + (sp.y - e.y) ** 2 + (sp.z - e.z) ** 2; if (d < near) near = d; }
+    if (near > bestD) { bestD = near; best = sp; }
+  }
+  return best;
+}
+
 function respawnPlayerNow(p) {
     {
-      const spawns = activeSpawnPoints();
-      const sp = (spawns && spawns.length ? spawns[(p.spawnSeed++) % spawns.length] : null) || { x: 0, y: GROUND_Y, z: 0 };
+      const sp = pickSpawnFor(p, _live.sessions) || { x: 0, y: GROUND_Y, z: 0 };
       p.healthPoints = 1; p.armorPoints = 0; p.deathStateTimer = 0; p.fireCooldown = 0;
       p.ticksSinceDamage = 99999; p.ticksSinceKill = 99999; p.forceRegen = false;
       if (p._damagedBy) p._damagedBy.clear();   // the damage log is per-life
@@ -9251,7 +9298,7 @@ function buildTickBody(playerId, tick, playerState = createPlayerSimState(), pee
   // Hence heldPlayerState defaults to 3 (spectator camera + CLICK TO PLAY) rather than the official 0.
   // The full timer is kept, gated on state 0, so a round-based mode can still take the official path.
   // Per-recipient either way, so everyone actually playing sees the true clock.
-  header.set(7, (playerState && playerState._holdForPlay && PLAYER_STATE_HELD === 0)
+  header.set(7, ((playerState && playerState._holdForPlay && PLAYER_STATE_HELD === 0) || match.gameMode === MATCH_STATE_WAITING)
     ? roundTicksForMode() : match.timer);
   // 8 Qy1p5xf = map GENERATION id. The loader fires whenever this differs from the value the
   // client last loaded, so bumping it at round start reloads the map for everyone.
@@ -9401,7 +9448,7 @@ function buildTickBody(playerId, tick, playerState = createPlayerSimState(), pee
   // {N} spawns in {time}", "{N} bots alive") computes elapsed round time from this entirely
   // client-side — see match.roundStartTick's own comment. Sent every tick (not bootstrap-only)
   // so it's never stale even if a client missed the bootstrap packet somehow.
-  trailer(298, match.roundStartTick);
+  trailer(298, match.gameMode === MATCH_STATE_WAITING ? 999999 : match.roundStartTick);
   // 306 Qvio95c — the active special wave's name, or null when none. The client turns this
   // straight into the "Special wave spawning: X" chat line and the #special_wave_info text on
   // its own — see tickSurvivalWaves/SPECIAL_WAVE_TYPES. 306 > 298 so it rides here too.
@@ -10183,7 +10230,7 @@ function resetSessionInputStream(session) {
 function startNewRound(sessions) {
   match.round += 1;
   resetTeamScores();
-  if (isTeamMode()) reshuffleBotTeams(sessions);
+  if (isTeamMode()) reshuffleTeams(sessions);
   resetMatchTimer();
   respawnAll(sessions);
   // Survival: clear every session's out-state and reset the wave clock — a new round is a fresh
@@ -10258,7 +10305,15 @@ function tickMatch(sessions) {
       .join(" ");
     console.log(`[evio-local] ── ROUND ${match.round} OVER ── ${board}`);
   }
-  if (match.timer <= -intermissionTicksForMode()) startNewRound(sessions);
+  if (match.timer <= -intermissionTicksForMode()) {
+    if (match.gameMode !== MATCH_STATE_WAITING && ROUND_WAIT_TICKS > 0 && GAME_MODE !== "survival") {
+      match.gameMode = MATCH_STATE_WAITING;                     // scoreboard over: wait, then start
+      match.waitEndsAt = match.timer - ROUND_WAIT_TICKS;
+    } else if (match.gameMode !== MATCH_STATE_WAITING || match.timer <= match.waitEndsAt) {
+      match.waitEndsAt = null;
+      startNewRound(sessions);
+    }
+  }
 
   // ── Peer re-introduction after a map reload ────────────────────────────────────────────────
   // A map reload tears down the client's world, so peers must be re-introduced or they come back
@@ -11447,7 +11502,7 @@ function getStatus() {
     round: match.round,
     map: bpw.activeMapName,
     mapGeneration: match.mapGeneration,
-    roundPhase: match.gameMode === 0 ? "playing" : "intermission",
+    roundPhase: match.gameMode === 0 ? "playing" : (match.gameMode === MATCH_STATE_WAITING ? "waiting" : "intermission"),
     roundSecondsLeft: +(match.timer / Math.max(1, Math.round(1000 / TICK_MS))).toFixed(1),
     tickModel: TICK_MODEL,
     echoLagTicks: ECHO_LAG_TICKS,

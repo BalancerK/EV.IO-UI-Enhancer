@@ -23762,6 +23762,20 @@ var EvioSim = (() => {
   }, (v2) => {
     INTERMISSION_FREEZE = v2;
   });
+  var ROUND_WAIT_TICKS = define({
+    key: "roundWaitTicks",
+    env: "EVIO_ROUND_WAIT_TICKS",
+    type: "int",
+    def: 30,
+    min: 0,
+    max: 400,
+    category: "Gameplay",
+    label: "Waiting phase before a round (ticks)",
+    desc: "After the scoreboard, this many ticks of 'Waiting for players' (match state 3) before everyone spawns and the round starts (official ~20-45). 0 = straight from the scoreboard into play."
+  }, (v2) => {
+    ROUND_WAIT_TICKS = v2;
+  });
+  var MATCH_STATE_WAITING = 3;
   var ROUND_END_GAMEMODE = define({
     key: "roundEndGameMode",
     env: "EVIO_ROUND_END_GAMEMODE",
@@ -24480,7 +24494,14 @@ var EvioSim = (() => {
     if (typeof session.clanImgUrl === "string" && session.clanImgUrl) {
       entry.insignia = session.clanImgUrl.replace(/^https?:\/\/ev\.io/i, "");
     }
-    if (arg && arg.team !== void 0 && arg.team !== null) entry.team = arg.team;
+    const wantsTeam = !!(arg && arg.team);
+    if (wantsTeam && isTeamMode() && (session.teamId === 1 || session.teamId === 2)) {
+      entry.team = session.teamId;
+      const line = "~0`" + JSON.stringify(entry);
+      for (const s2 of sessions.values()) if (s2 && s2.accepted && s2.teamId === session.teamId) safeSend(s2.ws, line);
+      console.log(`[evio-local] team${session.teamId} chat <${session.displayName}> ${text.slice(0, 120)}`);
+      return false;
+    }
     broadcastChat(sessions, entry);
     console.log(`[evio-local] chat <${session.displayName}> ${text.slice(0, 120)}`);
     return false;
@@ -24656,7 +24677,7 @@ var EvioSim = (() => {
         if (s2.playerState.teamId !== s2.teamId) s2.playerState.teamId = s2.teamId;
         continue;
       }
-      const t2 = count[1] <= count[2] ? 1 : 2;
+      const t2 = count[1] < count[2] ? 1 : count[2] < count[1] ? 2 : Math.random() < 0.5 ? 1 : 2;
       setTeam(s2, t2);
       s2._tdmTeam = true;
       count[t2]++;
@@ -24670,13 +24691,13 @@ var EvioSim = (() => {
       count[3 - big]++;
     }
   }
-  function reshuffleBotTeams(sessions) {
-    const bots = [...sessions.values()].filter((s2) => s2 && s2.isBot && s2._tdmTeam);
-    for (let i2 = bots.length - 1; i2 > 0; i2--) {
+  function reshuffleTeams(sessions) {
+    const all = [...sessions.values()].filter((s2) => s2 && s2.accepted && s2.playerState);
+    for (let i2 = all.length - 1; i2 > 0; i2--) {
       const j2 = Math.floor(Math.random() * (i2 + 1));
-      [bots[i2], bots[j2]] = [bots[j2], bots[i2]];
+      [all[i2], all[j2]] = [all[j2], all[i2]];
     }
-    for (const b2 of bots) b2._tdmTeam = false;
+    for (const s2 of all) s2._tdmTeam = false;
     syncTeams(sessions);
   }
   function applyWeaponStats(target, seed) {
@@ -27987,10 +28008,35 @@ var EvioSim = (() => {
     if (!a2 || !b2) return Infinity;
     return Math.hypot(a2.x - b2.x, a2.y - b2.y, a2.z - b2.z);
   }
+  function pickSpawnFor(p2, sessions) {
+    const spawns = activeSpawnPoints();
+    if (!spawns || !spawns.length) return null;
+    const myTeam = p2 && (p2.teamId === 1 || p2.teamId === 2) ? p2.teamId : 0;
+    const enemies = [];
+    if (sessions) for (const s2 of sessions.values()) {
+      const q2 = s2 && s2.accepted && s2.playerState;
+      if (!q2 || q2 === p2 || !q2.position || q2._holdForPlay) continue;
+      if (!(q2.healthPoints > 0) || q2.deathStateTimer > 0) continue;
+      if (myTeam !== 0 && q2.teamId === myTeam) continue;
+      enemies.push(q2.position);
+    }
+    let best = spawns[0], bestD = -999999;
+    for (const sp2 of spawns) {
+      let near = 99999999;
+      for (const e2 of enemies) {
+        const d2 = (sp2.x - e2.x) ** 2 + (sp2.y - e2.y) ** 2 + (sp2.z - e2.z) ** 2;
+        if (d2 < near) near = d2;
+      }
+      if (near > bestD) {
+        bestD = near;
+        best = sp2;
+      }
+    }
+    return best;
+  }
   function respawnPlayerNow(p2) {
     {
-      const spawns = activeSpawnPoints();
-      const sp2 = (spawns && spawns.length ? spawns[p2.spawnSeed++ % spawns.length] : null) || { x: 0, y: GROUND_Y, z: 0 };
+      const sp2 = pickSpawnFor(p2, _live.sessions) || { x: 0, y: GROUND_Y, z: 0 };
       p2.healthPoints = 1;
       p2.armorPoints = 0;
       p2.deathStateTimer = 0;
@@ -29879,7 +29925,7 @@ var EvioSim = (() => {
     const header = /* @__PURE__ */ new Map();
     header.set(1, tick);
     header.set(4, tick);
-    header.set(7, playerState && playerState._holdForPlay && PLAYER_STATE_HELD === 0 ? roundTicksForMode() : match.timer);
+    header.set(7, playerState && playerState._holdForPlay && PLAYER_STATE_HELD === 0 || match.gameMode === MATCH_STATE_WAITING ? roundTicksForMode() : match.timer);
     header.set(8, ROUNDS_ENABLED ? match.mapGeneration : 1);
     if (isTeamMode()) header.set(30, TDM_KILLS_TO_WIN);
     header.set(27, (physics_world_default.gameSettings && physics_world_default.gameSettings.Qbb5ka8) != null ? physics_world_default.gameSettings.Qbb5ka8 : DAMAGE_SCALE);
@@ -29951,7 +29997,7 @@ var EvioSim = (() => {
         body.push(296, t2, 283, ts2.kills | 0, 284, ts2.deaths | 0, 285, Math.round(ts2.score) | 0);
       }
     }
-    trailer(298, match.roundStartTick);
+    trailer(298, match.gameMode === MATCH_STATE_WAITING ? 999999 : match.roundStartTick);
     trailer(306, GAME_MODE === "survival" && survivalState.activeSpecialWave ? survivalState.activeSpecialWave.name : null);
     if (match.teleporterUseTicks.length) trailer(308, match.teleporterUseTicks);
     return body;
@@ -30548,7 +30594,7 @@ ${match.mapThumbUrl || ""}`;
   function startNewRound(sessions) {
     match.round += 1;
     resetTeamScores();
-    if (isTeamMode()) reshuffleBotTeams(sessions);
+    if (isTeamMode()) reshuffleTeams(sessions);
     resetMatchTimer();
     respawnAll(sessions);
     for (const s2 of sessions.values()) if (s2) s2.survivalOut = false;
@@ -30584,7 +30630,15 @@ ${match.mapThumbUrl || ""}`;
       const board = [...sessions.values()].filter((s2) => s2 && s2.accepted && s2.playerState).map((s2) => `${s2.displayName}=${s2.playerState.kills || 0}/${s2.playerState.deaths || 0}`).join(" ");
       console.log(`[evio-local] \u2500\u2500 ROUND ${match.round} OVER \u2500\u2500 ${board}`);
     }
-    if (match.timer <= -intermissionTicksForMode()) startNewRound(sessions);
+    if (match.timer <= -intermissionTicksForMode()) {
+      if (match.gameMode !== MATCH_STATE_WAITING && ROUND_WAIT_TICKS > 0 && GAME_MODE !== "survival") {
+        match.gameMode = MATCH_STATE_WAITING;
+        match.waitEndsAt = match.timer - ROUND_WAIT_TICKS;
+      } else if (match.gameMode !== MATCH_STATE_WAITING || match.timer <= match.waitEndsAt) {
+        match.waitEndsAt = null;
+        startNewRound(sessions);
+      }
+    }
     if (match.reintroTicks > 0) match.reintroTicks -= 1;
     for (const s2 of sessions.values()) {
       if (!s2 || !s2.accepted || !s2._needsPeerReintro) continue;
@@ -31679,7 +31733,7 @@ ${match.mapThumbUrl || ""}`;
       round: match.round,
       map: physics_world_default.activeMapName,
       mapGeneration: match.mapGeneration,
-      roundPhase: match.gameMode === 0 ? "playing" : "intermission",
+      roundPhase: match.gameMode === 0 ? "playing" : match.gameMode === MATCH_STATE_WAITING ? "waiting" : "intermission",
       roundSecondsLeft: +(match.timer / Math.max(1, Math.round(1e3 / TICK_MS))).toFixed(1),
       tickModel: TICK_MODEL,
       echoLagTicks: ECHO_LAG_TICKS,
