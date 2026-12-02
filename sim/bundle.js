@@ -19510,6 +19510,7 @@ var EvioSim = (() => {
       header.set(35, 0);
       header.set(43, "");
     }
+    if (Number.isFinite(options.kills2win)) header.set(30, options.kills2win);
     if (options.customMap) {
       header.set(37, true);
     }
@@ -22395,12 +22396,12 @@ var EvioSim = (() => {
   };
   function buildFirstSpawnBody2(options = {}) {
     const def = modeLoadoutDef();
-    const o2 = { ...options, movementSpeedMod: modeMovementSpeedMod() };
+    const o2 = { ...options, movementSpeedMod: modeMovementSpeedMod(), kills2win: modeKillsToWin() };
     return buildFirstSpawnBody(def ? { ...o2, modeWeapons: def.list, equippedWeaponId: def.equipped } : o2);
   }
   function buildStatePacket2(options = {}) {
     const def = modeLoadoutDef();
-    const o2 = { ...options, movementSpeedMod: modeMovementSpeedMod() };
+    const o2 = { ...options, movementSpeedMod: modeMovementSpeedMod(), kills2win: modeKillsToWin() };
     return buildStatePacket(def ? { ...o2, modeWeapons: def.list, equippedWeaponId: def.equipped } : o2);
   }
   function buildLoadoutDelta2(options = {}) {
@@ -24599,6 +24600,85 @@ var EvioSim = (() => {
     const m2 = MODE_LOADOUTS[GAME_MODE];
     return m2 && Number.isFinite(m2.movementSpeedMod) ? m2.movementSpeedMod : 1;
   }
+  var TDM_KILLS_TO_WIN = define({
+    key: "tdmKillsToWin",
+    env: "EVIO_TDM_KILLS_TO_WIN",
+    type: "int",
+    def: 50,
+    min: 1,
+    max: 1e3,
+    category: "Gameplay",
+    label: "Team deathmatch: kills to win",
+    desc: "The first team to this many kills wins the round (official 50). The round also ends on the timer."
+  }, (v2) => {
+    TDM_KILLS_TO_WIN = v2;
+  });
+  function isTeamMode() {
+    return get("gameMode") === "team_deathmatch";
+  }
+  function modeKillsToWin() {
+    return isTeamMode() ? TDM_KILLS_TO_WIN : void 0;
+  }
+  function modeHasKillRegen() {
+    const m2 = get("gameMode");
+    return m2 !== "team_deathmatch" && m2 !== "survival";
+  }
+  function _blankTeamScore() {
+    return { kills: 0, deaths: 0, score: 0 };
+  }
+  function teamScore(t2) {
+    if (!match.teamScores) match.teamScores = { 1: _blankTeamScore(), 2: _blankTeamScore() };
+    return match.teamScores[t2] || null;
+  }
+  function resetTeamScores() {
+    match.teamScores = { 1: _blankTeamScore(), 2: _blankTeamScore() };
+  }
+  function setTeam(session, t2) {
+    session.teamId = t2;
+    if (session.playerState) session.playerState.teamId = t2;
+  }
+  function sameTeam(a2, b2) {
+    return isTeamMode() && !!a2 && !!b2 && a2 !== b2 && (a2.teamId === 1 || a2.teamId === 2) && a2.teamId === b2.teamId;
+  }
+  function syncTeams(sessions) {
+    const live = [...sessions.values()].filter((s2) => s2 && s2.accepted && s2.playerState);
+    if (!isTeamMode()) {
+      for (const s2 of live) if (s2._tdmTeam) {
+        s2._tdmTeam = false;
+        setTeam(s2, GAME_MODE === "survival" && !s2.isBot ? 1 : 0);
+      }
+      return;
+    }
+    const count = { 1: 0, 2: 0 };
+    for (const s2 of live) if (s2._tdmTeam && (s2.teamId === 1 || s2.teamId === 2)) count[s2.teamId]++;
+    for (const s2 of [...live.filter((x2) => !x2.isBot), ...live.filter((x2) => x2.isBot)]) {
+      if (s2._tdmTeam && (s2.teamId === 1 || s2.teamId === 2)) {
+        if (s2.playerState.teamId !== s2.teamId) s2.playerState.teamId = s2.teamId;
+        continue;
+      }
+      const t2 = count[1] <= count[2] ? 1 : 2;
+      setTeam(s2, t2);
+      s2._tdmTeam = true;
+      count[t2]++;
+    }
+    while (Math.abs(count[1] - count[2]) > 1) {
+      const big = count[1] > count[2] ? 1 : 2;
+      const b2 = live.find((x2) => x2.isBot && x2.teamId === big);
+      if (!b2) break;
+      setTeam(b2, 3 - big);
+      count[big]--;
+      count[3 - big]++;
+    }
+  }
+  function reshuffleBotTeams(sessions) {
+    const bots = [...sessions.values()].filter((s2) => s2 && s2.isBot && s2._tdmTeam);
+    for (let i2 = bots.length - 1; i2 > 0; i2--) {
+      const j2 = Math.floor(Math.random() * (i2 + 1));
+      [bots[i2], bots[j2]] = [bots[j2], bots[i2]];
+    }
+    for (const b2 of bots) b2._tdmTeam = false;
+    syncTeams(sessions);
+  }
   function applyWeaponStats(target, seed) {
     const m2 = modeMovementSpeedMod();
     Object.assign(target, computeWeaponStats(seed, m2));
@@ -25077,7 +25157,12 @@ var EvioSim = (() => {
     }
   }
   function _botEffectShielded(ownerSid, victimSession, sessions) {
+    if (victimSession && isTeamMode()) {
+      const ow = sessions && typeof sessions.get === "function" ? sessions.get(ownerSid) : null;
+      if (ow && ow !== victimSession && sameTeam(ow.playerState, victimSession.playerState)) return true;
+    }
     if (!victimSession || !victimSession.isBot) return false;
+    if (isTeamMode()) return false;
     if (BOT_FRIENDLY_FIRE && GAME_MODE !== "survival") return false;
     const owner = sessions && typeof sessions.get === "function" ? sessions.get(ownerSid) : null;
     if (!owner || !owner.isBot || owner === victimSession) return false;
@@ -26221,7 +26306,7 @@ var EvioSim = (() => {
     p2.ticksSinceKill = (p2.ticksSinceKill || 0) + 1;
     if (p2.deathStateTimer > 0) return;
     if (GAME_MODE === "survival") return;
-    if (p2.ticksSinceKill === REGEN_AFTER_KILL_TICKS) p2.forceRegen = true;
+    if (modeHasKillRegen() && p2.ticksSinceKill === REGEN_AFTER_KILL_TICKS) p2.forceRegen = true;
     const max = 1;
     const byTimer = p2.ticksSinceDamage > REGEN_DELAY && REGEN_ENABLED;
     if (p2.healthPoints < max && (byTimer || p2.forceRegen)) {
@@ -26236,7 +26321,8 @@ var EvioSim = (() => {
     if (GAME_MODE === "survival" && attacker && attacker !== victim && opts && opts.attackerIsBot && opts.victimIsBot) {
       return;
     }
-    if (!BOT_FRIENDLY_FIRE && GAME_MODE !== "survival" && attacker && attacker !== victim && opts && opts.attackerIsBot && opts.victimIsBot) {
+    if (sameTeam(attacker, victim)) return;
+    if (!BOT_FRIENDLY_FIRE && GAME_MODE !== "survival" && !isTeamMode() && attacker && attacker !== victim && opts && opts.attackerIsBot && opts.victimIsBot) {
       return;
     }
     if (GAME_MODE === "survival" && attacker && attacker !== victim && opts && !opts.attackerIsBot && !opts.victimIsBot) {
@@ -27172,7 +27258,8 @@ var EvioSim = (() => {
     const out = [];
     for (const other of sessions.values()) {
       if (!other || !other.accepted || other.playerId === session.playerId) continue;
-      if (session.isBot && other.isBot && (!BOT_FRIENDLY_FIRE || GAME_MODE === "survival")) continue;
+      if (session.isBot && other.isBot && !isTeamMode() && (!BOT_FRIENDLY_FIRE || GAME_MODE === "survival")) continue;
+      if (sameTeam(session.playerState, other.playerState)) continue;
       const op2 = other.playerState;
       if (!op2 || op2._holdForPlay) continue;
       if (op2.deathStateTimer > 0 || op2.healthPoints <= 0) continue;
@@ -27784,6 +27871,7 @@ var EvioSim = (() => {
     FALL_DEATH_Y2 = v2;
   });
   function processDeathRespawn(sessions) {
+    syncTeams(sessions);
     for (const s2 of sessions.values()) {
       const p2 = s2.accepted && s2.playerState;
       if (!p2) continue;
@@ -29785,6 +29873,7 @@ var EvioSim = (() => {
     if ((playerState._statsSendCount || 0) > 0) {
       body.push(228, playerState.killStreak | 0, 229, playerState.multiKill | 0);
     }
+    if (isTeamMode()) body.push(232, playerState.teamId === 2 ? 2 : playerState.teamId === 1 ? 1 : 0);
   }
   function buildTickBody(playerId, tick, playerState = createPlayerSimState(), peerSessions = null, delta = null) {
     const header = /* @__PURE__ */ new Map();
@@ -29792,6 +29881,7 @@ var EvioSim = (() => {
     header.set(4, tick);
     header.set(7, playerState && playerState._holdForPlay && PLAYER_STATE_HELD === 0 ? roundTicksForMode() : match.timer);
     header.set(8, ROUNDS_ENABLED ? match.mapGeneration : 1);
+    if (isTeamMode()) header.set(30, TDM_KILLS_TO_WIN);
     header.set(27, (physics_world_default.gameSettings && physics_world_default.gameSettings.Qbb5ka8) != null ? physics_world_default.gameSettings.Qbb5ka8 : DAMAGE_SCALE);
     header.set(26, (physics_world_default.gameSettings && physics_world_default.gameSettings.Qn0kxxb) != null ? physics_world_default.gameSettings.Qn0kxxb : GRAVITY / Math.pow(Math.max(1, Math.round(1e3 / TICK_MS)), 2));
     if (ROUNDS_ENABLED) {
@@ -29855,6 +29945,12 @@ var EvioSim = (() => {
       body.push(op2, val);
     };
     body.push(280, ROUNDS_ENABLED ? match.gameMode : GAME_PHASE);
+    if (isTeamMode()) {
+      for (const t2 of [1, 2]) {
+        const ts2 = teamScore(t2);
+        body.push(296, t2, 283, ts2.kills | 0, 284, ts2.deaths | 0, 285, Math.round(ts2.score) | 0);
+      }
+    }
     trailer(298, match.roundStartTick);
     trailer(306, GAME_MODE === "survival" && survivalState.activeSpecialWave ? survivalState.activeSpecialWave.name : null);
     if (match.teleporterUseTicks.length) trailer(308, match.teleporterUseTicks);
@@ -30451,6 +30547,8 @@ ${match.mapThumbUrl || ""}`;
   }
   function startNewRound(sessions) {
     match.round += 1;
+    resetTeamScores();
+    if (isTeamMode()) reshuffleBotTeams(sessions);
     resetMatchTimer();
     respawnAll(sessions);
     for (const s2 of sessions.values()) if (s2) s2.survivalOut = false;
@@ -30663,6 +30761,10 @@ ${match.mapThumbUrl || ""}`;
   function creditKill(attacker, victim, opts) {
     const o2 = opts || {};
     if (victim) victim.deaths = (victim.deaths || 0) + 1;
+    if (victim && isTeamMode()) {
+      const vt2 = teamScore(victim.teamId);
+      if (vt2) vt2.deaths += 1;
+    }
     if (!attacker) return;
     if (attacker === victim) {
       victim.score = Math.max((victim.score || 0) - SUICIDE_PENALTY, 0);
@@ -30699,6 +30801,14 @@ ${match.mapThumbUrl || ""}`;
     const sk = STREAK_MEDAL[attacker.killStreak];
     if (sk) add(sk);
     attacker.score = (attacker.score || 0) + gained;
+    if (isTeamMode()) {
+      const at2 = teamScore(attacker.teamId);
+      if (at2) {
+        at2.kills += 1;
+        at2.score += gained;
+        if (at2.kills >= TDM_KILLS_TO_WIN && match.gameMode === 0) match.timer = Math.min(match.timer, 0);
+      }
+    }
   }
   var _live = { sessions: null, startedAt: 0, globalTick: 0, tickStamps: [], draining: false };
   function isPlainPoolBot(b2) {
@@ -30800,7 +30910,7 @@ ${match.mapThumbUrl || ""}`;
     key: "gameMode",
     env: "EVIO_GAME_MODE",
     type: "enum",
-    choices: ["deathmatch", "survival", "sniper_shotgun", "swords"],
+    choices: ["deathmatch", "survival", "sniper_shotgun", "swords", "team_deathmatch"],
     def: "deathmatch",
     category: "Survival",
     label: "Game mode",

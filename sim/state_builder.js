@@ -197,6 +197,10 @@ function buildFirstSpawnBody(options = {}) {
     header.set(43, "");
   }
 
+  // 30 roomParams.kills2win: a team mode's kill target (team_deathmatch 50). The HUD shows it and the
+  // scoreboard switches its team column to Kills when it is > 0.
+  if (Number.isFinite(options.kills2win)) header.set(30, options.kills2win);
+
   if (options.customMap) {
     // Qsvkg5s.Qcu3hix: custom-map flag; renderer uses a lower post-load threshold (>50).
     header.set(37, true);

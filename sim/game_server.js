@@ -24,12 +24,12 @@ import { buildStatePacket as _sbBuildStatePacket, buildFirstSpawnBody as _sbBuil
 // weapon set (see MODE_LOADOUTS) describes it from the very first packet.
 function buildFirstSpawnBody(options = {}) {
   const def = modeLoadoutDef();
-  const o = { ...options, movementSpeedMod: modeMovementSpeedMod() };
+  const o = { ...options, movementSpeedMod: modeMovementSpeedMod(), kills2win: modeKillsToWin() };
   return _sbBuildFirstSpawnBody(def ? { ...o, modeWeapons: def.list, equippedWeaponId: def.equipped } : o);
 }
 function buildStatePacket(options = {}) {
   const def = modeLoadoutDef();
-  const o = { ...options, movementSpeedMod: modeMovementSpeedMod() };
+  const o = { ...options, movementSpeedMod: modeMovementSpeedMod(), kills2win: modeKillsToWin() };
   return _sbBuildStatePacket(def ? { ...o, modeWeapons: def.list, equippedWeaponId: def.equipped } : o);
 }
 // A loadout change (the client re-sends its primary on join and on every change) must not grant the
@@ -2605,6 +2605,71 @@ function modeMovementSpeedMod() {
 }
 // Keep a player's speed stats on the current mode's modifier: rescales a player whose stats were
 // computed under another mode (a mode switch on a running server). Idempotent; cheap every tick.
+// ── Team modes (team_deathmatch) ─────────────────────────────────────────────────────────────────
+// Client gameModes.team_deathmatch (bundle 1-7-1): teams, killsToWin 50, showTeamScore, teamChat,
+// newTeamAssigning, and NO regenXTicksAfterKill. Watched on an official private room
+// (lagtest/official_mode_probe.js): humans and bots split evenly between team 1 and team 2 (4 v 3
+// with 7 players), bots reshuffled between teams at each new round, roomParams.kills2win = 50, a
+// kill adds 1 to the killer's team kills and the victim's team deaths, and the team score is the sum
+// of its players' points. NO_FRIENDLY_FIRE is on in the client constants: teammates cannot hurt each
+// other, and the explosion code skips teammates entirely (no damage, no knockback).
+//   player.team = opcode 232; teamScores ride after 280 as 296,<team>,283 kills,284 deaths,285 score.
+let TDM_KILLS_TO_WIN = S.define({
+  key: "tdmKillsToWin", env: "EVIO_TDM_KILLS_TO_WIN", type: "int", def: 50, min: 1, max: 1000,
+  category: "Gameplay", label: "Team deathmatch: kills to win",
+  desc: "The first team to this many kills wins the round (official 50). The round also ends on the timer.",
+}, (v) => { TDM_KILLS_TO_WIN = v; });
+function isTeamMode() { return S.get("gameMode") === "team_deathmatch"; }
+function modeKillsToWin() { return isTeamMode() ? TDM_KILLS_TO_WIN : undefined; }
+// Kill-triggered regen exists only where the mode defines regenXTicksAfterKill (deathmatch, swords,
+// sniper_shotgun: 20). team_deathmatch and survival leave it undefined, so the client never heals on a
+// kill there and neither may we, or health disagrees after every kill.
+function modeHasKillRegen() { const m = S.get("gameMode"); return m !== "team_deathmatch" && m !== "survival"; }
+function _blankTeamScore() { return { kills: 0, deaths: 0, score: 0 }; }
+function teamScore(t) {
+  if (!match.teamScores) match.teamScores = { 1: _blankTeamScore(), 2: _blankTeamScore() };
+  return match.teamScores[t] || null;
+}
+function resetTeamScores() { match.teamScores = { 1: _blankTeamScore(), 2: _blankTeamScore() }; }
+function setTeam(session, t) {
+  session.teamId = t;
+  if (session.playerState) session.playerState.teamId = t;
+}
+function sameTeam(a, b) {
+  // a / b: player states. Only in a team mode, and team 0 is nobody's teammate.
+  return isTeamMode() && !!a && !!b && a !== b && (a.teamId === 1 || a.teamId === 2) && a.teamId === b.teamId;
+}
+// Once per tick: everyone in a team mode is on team 1 or 2, kept even by moving BOTS only (a human
+// keeps the team they joined). Leaving the mode puts everyone back on their mode's default team.
+function syncTeams(sessions) {
+  const live = [...sessions.values()].filter((s) => s && s.accepted && s.playerState);
+  if (!isTeamMode()) {
+    for (const s of live) if (s._tdmTeam) { s._tdmTeam = false; setTeam(s, GAME_MODE === "survival" && !s.isBot ? 1 : 0); }
+    return;
+  }
+  const count = { 1: 0, 2: 0 };
+  for (const s of live) if (s._tdmTeam && (s.teamId === 1 || s.teamId === 2)) count[s.teamId]++;
+  // humans first, so a bot never takes the slot a joining human should balance into
+  for (const s of [...live.filter((x) => !x.isBot), ...live.filter((x) => x.isBot)]) {
+    if (s._tdmTeam && (s.teamId === 1 || s.teamId === 2)) { if (s.playerState.teamId !== s.teamId) s.playerState.teamId = s.teamId; continue; }
+    const t = count[1] <= count[2] ? 1 : 2;
+    setTeam(s, t); s._tdmTeam = true; count[t]++;
+  }
+  while (Math.abs(count[1] - count[2]) > 1) {
+    const big = count[1] > count[2] ? 1 : 2;
+    const b = live.find((x) => x.isBot && x.teamId === big);
+    if (!b) break;   // only humans on the big side: leave them where they joined
+    setTeam(b, 3 - big); count[big]--; count[3 - big]++;
+  }
+}
+// New round: deal the bots out again (official reshuffles them), humans stay put.
+function reshuffleBotTeams(sessions) {
+  const bots = [...sessions.values()].filter((s) => s && s.isBot && s._tdmTeam);
+  for (let i = bots.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [bots[i], bots[j]] = [bots[j], bots[i]]; }
+  for (const b of bots) b._tdmTeam = false;
+  syncTeams(sessions);
+}
+
 // The modifier a stats object was built with rides on it as a NON-enumerable marker, so it never
 // leaks into anything that walks the stats, and a stats object built elsewhere reads as 1.
 function applyWeaponStats(target, seed) {
@@ -3196,7 +3261,14 @@ function dealGrenadeHit(victim, ownerSid, damage, weaponType, srcPos, sessions) 
 // horde is always one side). Covers what applyDamage's own gate cannot: knockback, the impulse fling,
 // flash blinding and mine/trip-mine triggers, none of which go through applyDamage.
 function _botEffectShielded(ownerSid, victimSession, sessions) {
+  // Team modes: the client's explosion code skips teammates outright (no damage, no knockback), and
+  // a teammate never sets off your mine.
+  if (victimSession && isTeamMode()) {
+    const ow = sessions && typeof sessions.get === "function" ? sessions.get(ownerSid) : null;
+    if (ow && ow !== victimSession && sameTeam(ow.playerState, victimSession.playerState)) return true;
+  }
   if (!victimSession || !victimSession.isBot) return false;
+  if (isTeamMode()) return false;   // teams decide (handled above): enemy bots are fair game
   if (BOT_FRIENDLY_FIRE && GAME_MODE !== "survival") return false;
   const owner = sessions && typeof sessions.get === "function" ? sessions.get(ownerSid) : null;
   if (!owner || !owner.isBot || owner === victimSession) return false;
@@ -4372,7 +4444,7 @@ function tickHealthRegen(p) {
   if (GAME_MODE === "survival") return;
 
   // Fires on the exact tick, matching the client's `=== round(regenXTicksAfterKill)`.
-  if (p.ticksSinceKill === REGEN_AFTER_KILL_TICKS) p.forceRegen = true;
+  if (modeHasKillRegen() && p.ticksSinceKill === REGEN_AFTER_KILL_TICKS) p.forceRegen = true;
 
   const max = 1;
   const byTimer = p.ticksSinceDamage > REGEN_DELAY && REGEN_ENABLED;
@@ -4413,7 +4485,9 @@ function applyDamage(victim, amount, attacker, opts) {
       && opts && opts.attackerIsBot && opts.victimIsBot) {
     return;
   }
-  if (!BOT_FRIENDLY_FIRE && GAME_MODE !== "survival" && attacker && attacker !== victim
+  // Team modes: NO_FRIENDLY_FIRE — a teammate's bullet, sword or grenade does nothing.
+  if (sameTeam(attacker, victim)) return;
+  if (!BOT_FRIENDLY_FIRE && GAME_MODE !== "survival" && !isTeamMode() && attacker && attacker !== victim
       && opts && opts.attackerIsBot && opts.victimIsBot) {
     return;
   }
@@ -5747,7 +5821,8 @@ function _visibleEnemies(session, sessions, maxDist, globalTick) {
     // Survival's own bot-vs-bot block in applyDamage is UNCONDITIONAL (not governed by
     // botFriendlyFire — the whole horde is always one side there), so the targeting filter has
     // to be unconditional too, or bots walk up and swing at allies they can never actually hurt.
-    if (session.isBot && other.isBot && (!BOT_FRIENDLY_FIRE || GAME_MODE === "survival")) continue;
+    if (session.isBot && other.isBot && !isTeamMode() && (!BOT_FRIENDLY_FIRE || GAME_MODE === "survival")) continue;
+    if (sameTeam(session.playerState, other.playerState)) continue;   // team modes: never a teammate
     const op = other.playerState;
     if (!op || op._holdForPlay) continue;
     if (op.deathStateTimer > 0 || op.healthPoints <= 0) continue;
@@ -6571,6 +6646,7 @@ let FALL_DEATH_Y = S.define({
 
 // Per-tick: advance the death state; respawn (full HP, new spawn, zero velocity) after the timer.
 function processDeathRespawn(sessions) {
+  syncTeams(sessions);
   for (const s of sessions.values()) {
     const p = s.accepted && s.playerState;
     if (!p) continue;
@@ -9135,6 +9211,9 @@ function appendPlayerTickBody(body, playerId, playerState = createPlayerSimState
     // 228 Q1nrrt6 (kill streak) / 229 Q5l0v64 (multikill) — see the shared gate above.
     body.push(228, playerState.killStreak | 0, 229, playerState.multiKill | 0);
   }
+  // 232 player.team — every tick in a team mode (teams can be rebalanced mid-round). Last field here,
+  // so ascending order holds.
+  if (isTeamMode()) body.push(232, playerState.teamId === 2 ? 2 : (playerState.teamId === 1 ? 1 : 0));
 }
 
 function buildTickBody(playerId, tick, playerState = createPlayerSimState(), peerSessions = null, delta = null) {
@@ -9177,6 +9256,7 @@ function buildTickBody(playerId, tick, playerState = createPlayerSimState(), pee
   // 8 Qy1p5xf = map GENERATION id. The loader fires whenever this differs from the value the
   // client last loaded, so bumping it at round start reloads the map for everyone.
   header.set(8, ROUNDS_ENABLED ? match.mapGeneration : 1);
+  if (isTeamMode()) header.set(30, TDM_KILLS_TO_WIN);   // roomParams.kills2win
   // 26 Qsvkg5s.Qn0kxxb = player GRAVITY, per frame. The client's own sim reads this, so streaming it
   // is what makes the gravity setting real rather than server-only — and with reconciliation on, a
   // server-only change would desync everyone instantly. Sent every tick so a mid-match change and a
@@ -9309,6 +9389,13 @@ function buildTickBody(playerId, tick, playerState = createPlayerSimState(), pee
   // 280 goes last — after all 244 entity blocks, matching buildFirstSpawnBody.
   // (Always sent: every flusher inserts its blocks before the LAST 280, so it must be present.)
   body.push(280, ROUNDS_ENABLED ? match.gameMode : GAME_PHASE);
+  // 296 teamScores: right after 280/281, before 297/298 (the decoder loops `while (296 === a[i])`).
+  if (isTeamMode()) {
+    for (const t of [1, 2]) {
+      const ts = teamScore(t);
+      body.push(296, t, 283, ts.kills | 0, 284, ts.deaths | 0, 285, Math.round(ts.score) | 0);
+    }
+  }
   // 298 Qpa5f8z — the tick the current round started. 298 > 280 numerically so it rides here, in
   // the post-entity-loop ascending trailer, not the pre-loop header. Survival's own HUD ("Wave
   // {N} spawns in {time}", "{N} bots alive") computes elapsed round time from this entirely
@@ -10095,6 +10182,8 @@ function resetSessionInputStream(session) {
 
 function startNewRound(sessions) {
   match.round += 1;
+  resetTeamScores();
+  if (isTeamMode()) reshuffleBotTeams(sessions);
   resetMatchTimer();
   respawnAll(sessions);
   // Survival: clear every session's out-state and reset the wave clock — a new round is a fresh
@@ -10379,6 +10468,7 @@ function awardAssists(victim, killer) {
 function creditKill(attacker, victim, opts) {
   const o = opts || {};
   if (victim) victim.deaths = (victim.deaths || 0) + 1;
+  if (victim && isTeamMode()) { const vt = teamScore(victim.teamId); if (vt) vt.deaths += 1; }
   if (!attacker) return;
   if (attacker === victim) {
     // Suicide: -100, floored at 0 (client: Math.max(score - 100, 0)). No kill credited.
@@ -10435,6 +10525,13 @@ function creditKill(attacker, victim, opts) {
   if (sk) add(sk);
 
   attacker.score = (attacker.score || 0) + gained;
+  if (isTeamMode()) {
+    const at = teamScore(attacker.teamId);
+    if (at) {
+      at.kills += 1; at.score += gained;
+      if (at.kills >= TDM_KILLS_TO_WIN && match.gameMode === 0) match.timer = Math.min(match.timer, 0);   // round over
+    }
+  }
 }
 
 // ── Live status feed for the admin UI ────────────────────────────────────────────────────
@@ -10567,7 +10664,7 @@ let SWORD_BOT_LEVEL = S.define({
 // applyDamage's gameMode branch. Everything below is additive: when gameMode is "deathmatch"
 // (the default), none of this runs and behavior is unchanged from before this section existed.
 let GAME_MODE = S.define({
-  key: "gameMode", env: "EVIO_GAME_MODE", type: "enum", choices: ["deathmatch", "survival", "sniper_shotgun", "swords"], def: "deathmatch",
+  key: "gameMode", env: "EVIO_GAME_MODE", type: "enum", choices: ["deathmatch", "survival", "sniper_shotgun", "swords", "team_deathmatch"], def: "deathmatch",
   category: "Survival", label: "Game mode",
   desc: "\"deathmatch\" (default, respawn-on-timer, PvP) or \"survival\" (co-op vs. escalating "
       + "bot waves, no respawn, no PvP — see the other Survival settings for the wave curve). "
