@@ -9418,7 +9418,19 @@ function currentMapName() {
 // map_thumbs/*.png). Sending the thumbnail made the client upscale a small PNG to fill the screen,
 // which is the blurry loading image. Falls back to the thumbnail for the maps that define no large
 // image, since a low-resolution picture still beats none.
+// Remembered per map, like currentMapAmbient/currentMapEffects: findMap lists the custom-maps folder
+// ON DISK on every call, and this runs in every tick header for every player. A CPU profile of the
+// VPS under load had readdirSync at ~2.5 s in 5 minutes — a synchronous disk call inside the tick.
+const _thumbMemo = { key: null, value: "" };
 function currentMapThumb() {
+  const key = `${currentMapUrl()}\n${match.mapThumbUrl || ""}`;
+  if (_thumbMemo.key === key) return _thumbMemo.value;
+  const value = _currentMapThumbUncached();
+  _thumbMemo.key = key;
+  _thumbMemo.value = value;
+  return value;
+}
+function _currentMapThumbUncached() {
   try {
     const m = mapLoader.findMap(currentMapUrl());
     if (m && m.largeImageUrl) return m.largeImageUrl;
@@ -11253,6 +11265,15 @@ function startServer() {
     }
   }
 
+  // Main-thread CPU time in ms (user + system), or null where unsupported (older Node, the browser).
+  function _threadCpuMs() {
+    try {
+      if (typeof process === "undefined" || typeof process.threadCpuUsage !== "function") return null;
+      const u = process.threadCpuUsage();
+      return (u.user + u.system) / 1000;
+    } catch (_) { return null; }
+  }
+
   function runGlobalTick() {
     // ── Tick-budget watchdog ────────────────────────────────────────────────────────────────────
     // The tick RATE is the canary for every load problem, and nothing was watching it. Measured on
@@ -11264,6 +11285,10 @@ function startServer() {
     // One core is the ceiling per lobby regardless of how many the machine has (Node is
     // single-threaded), so "the box has spare CPU" is not reassurance here.
     const _tickStart = Date.now();
+    const _tickPerf = performance.now();
+    // CPU the MAIN thread actually used during the tick. Wall time far above it means the process
+    // was not running (the host froze the VM) or was blocked, not that our code was slow. Node 23.9+.
+    const _tickCpu0 = _threadCpuMs();
     try {
       runGlobalTickInner();
     } catch (err) {
@@ -11291,7 +11316,10 @@ function startServer() {
       }
       // Temporary diagnostic (see _tickTimings' own comment) — logged on EVERY overrun regardless
       // of the thinning above, since a per-phase breakdown is exactly the thing worth NOT losing.
+      const _cpu = _threadCpuMs();
       console.warn(`[evio-local] TICK OVERRUN #${_live.tickOverruns} breakdown: `
+        + `wall=${_took} cpu=${_cpu === null || _tickCpu0 === null ? "n/a" : (_cpu - _tickCpu0).toFixed(1)} `
+        + `perfStart=${_tickPerf.toFixed(1)} `
         + `${JSON.stringify(_tickTimings)} sim: ${JSON.stringify(_simSubTimings)} `
         + `grenade: ${JSON.stringify(_grenadeSubTimings)}`);
     }
@@ -13193,8 +13221,10 @@ function bootServer() {
             // Node 16+ reports the kind in entry.detail; the old top-level entry.kind is gone in
             // newer Node (it logged "kind=undefined" on Node 26).
             const kind = (entry.detail && entry.detail.kind) || entry.kind;
+            // perfStart is on the same clock as the TICK OVERRUN line's, so the two match exactly.
             console.warn(`[evio-gc] kind=${KIND_NAMES[kind] || kind} `
-              + `duration=${entry.duration.toFixed(1)}ms at ${new Date().toISOString()}`);
+              + `duration=${entry.duration.toFixed(1)}ms perfStart=${entry.startTime.toFixed(1)} `
+              + `at ${new Date().toISOString()}`);
           }
         }
       });

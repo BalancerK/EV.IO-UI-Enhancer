@@ -29888,7 +29888,17 @@ var EvioSim = (() => {
   function currentMapName() {
     return match.mapTitle || "Bishop";
   }
+  var _thumbMemo = { key: null, value: "" };
   function currentMapThumb() {
+    const key = `${currentMapUrl()}
+${match.mapThumbUrl || ""}`;
+    if (_thumbMemo.key === key) return _thumbMemo.value;
+    const value = _currentMapThumbUncached();
+    _thumbMemo.key = key;
+    _thumbMemo.value = value;
+    return value;
+  }
+  function _currentMapThumbUncached() {
     try {
       const m2 = findMap(currentMapUrl());
       if (m2 && m2.largeImageUrl) return m2.largeImageUrl;
@@ -31488,8 +31498,19 @@ var EvioSim = (() => {
         _tickTimings[name] = (_tickTimings[name] || 0) + (Date.now() - t0);
       }
     }
+    function _threadCpuMs() {
+      try {
+        if (typeof process === "undefined" || typeof process.threadCpuUsage !== "function") return null;
+        const u2 = process.threadCpuUsage();
+        return (u2.user + u2.system) / 1e3;
+      } catch (_2) {
+        return null;
+      }
+    }
     function runGlobalTick() {
       const _tickStart = Date.now();
+      const _tickPerf = performance.now();
+      const _tickCpu0 = _threadCpuMs();
       try {
         runGlobalTickInner();
       } catch (err) {
@@ -31511,7 +31532,8 @@ var EvioSim = (() => {
         if (_live.tickOverruns <= 5 || _live.tickOverruns % 200 === 0) {
           console.warn(`[evio-local] TICK OVERRUN #${_live.tickOverruns}: ${_took}ms > ${TICK_MS}ms budget at tick ${globalTick} with ${_live.sessions && _live.sessions.size || 0} player(s). The tick rate is about to drop, which desyncs everyone \u2014 reduce maxPlayers or the load. One lobby is capped at ONE core (Node is single-threaded).`);
         }
-        console.warn(`[evio-local] TICK OVERRUN #${_live.tickOverruns} breakdown: ${JSON.stringify(_tickTimings)} sim: ${JSON.stringify(_simSubTimings)} grenade: ${JSON.stringify(_grenadeSubTimings)}`);
+        const _cpu = _threadCpuMs();
+        console.warn(`[evio-local] TICK OVERRUN #${_live.tickOverruns} breakdown: wall=${_took} cpu=${_cpu === null || _tickCpu0 === null ? "n/a" : (_cpu - _tickCpu0).toFixed(1)} perfStart=${_tickPerf.toFixed(1)} ${JSON.stringify(_tickTimings)} sim: ${JSON.stringify(_simSubTimings)} grenade: ${JSON.stringify(_grenadeSubTimings)}`);
       }
     }
     function runGlobalTickInner() {
@@ -32778,7 +32800,7 @@ var EvioSim = (() => {
           for (const entry of list2.getEntries()) {
             if (entry.duration >= 10) {
               const kind = entry.detail && entry.detail.kind || entry.kind;
-              console.warn(`[evio-gc] kind=${KIND_NAMES[kind] || kind} duration=${entry.duration.toFixed(1)}ms at ${(/* @__PURE__ */ new Date()).toISOString()}`);
+              console.warn(`[evio-gc] kind=${KIND_NAMES[kind] || kind} duration=${entry.duration.toFixed(1)}ms perfStart=${entry.startTime.toFixed(1)} at ${(/* @__PURE__ */ new Date()).toISOString()}`);
             }
           }
         });
