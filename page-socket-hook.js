@@ -1013,7 +1013,11 @@
         {
             name: 'CH1 custom-mode: send all chat over the game socket (social is dead)',
             from: "i.includes('/examine')||i.includes('/dance'))ub.ConnectionActions.instance.sendChatMessage({msg:i})",
-            to:   "(window.__EVIO_EXT_CUSTOM__&&window.__EVIO_EXT_CUSTOM__.enabled)||i.includes('/examine')||i.includes('/dance'))ub.ConnectionActions.instance.sendChatMessage({msg:i})",
+            // `!Q`: Q is the client's "team channel" flag (set by typing /t or /team). In the team
+            // channel the message must take the client's own team path below —
+            // sendChatMessage({msg, team}) — so the server can send it to the team only and show it
+            // as [team]. Without this every custom-game message went out as plain chat.
+            to:   "(window.__EVIO_EXT_CUSTOM__&&window.__EVIO_EXT_CUSTOM__.enabled&&!Q)||i.includes('/examine')||i.includes('/dance'))ub.ConnectionActions.instance.sendChatMessage({msg:i})",
         },
         {
             name: 'SR1 forward exact shot ray + sessionId to custom server',
