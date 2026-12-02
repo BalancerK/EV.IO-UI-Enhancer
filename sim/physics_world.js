@@ -334,7 +334,7 @@ function buildWorldFromEvmapBuffer(buf, label) {
   // Grid resolution MUST match the client's collision world (bundle Qa14w14 = 100).
   const world = phys.buildPhysicsWorld(geom, 100);
   return { world, spawns: geo.spawns, teleporters: geo.teleporters, navmesh: geo.navmesh,
-           pickupPoints: geo.pickupPoints,
+           pickupPoints: geo.pickupPoints, objectivePoints: geo.objectivePoints || [],
            vertices: geo.vertices, indices: geo.indices, groupIds: geo.groupIds };
 }
 
@@ -498,6 +498,7 @@ let _world = null;
 let _gameSettings = null;
 let _spawnPoints = null;
 let _teleporters = [];
+let _objectivePoints = [];   // CTF flag stands { flag, x, y, z } (team 1 = [0], team 2 = [1])
 let _pickupPoints = [];  // weapon pickup spawn points: { x, y, z, extra }, see readPickupPointRich
 let _navmesh = [];       // waypoint graph nodes: { x, y, z, links:[nodeIdx...], tag }, edges symmetrised
 let _vertices = null;   // Float32Array — raw world-space vertices (exported for test use)
@@ -517,7 +518,8 @@ async function _init() {
     // world: probing every spawn against the real collider, the negated set seats 35/35 within
     // 1.5u of its own Y (mean error 0.21u) versus 23/35 (mean 2.08u) un-negated. Gravity hid it —
     // players fell to a floor anyway — but it is why some spawns felt wrong.
-    const { vertices, indices, groupIds, spawns, teleporters, navmesh, pickupPoints } = await loadBishopGeometry();
+    const { vertices, indices, groupIds, spawns, teleporters, navmesh, pickupPoints, objectivePoints } = await loadBishopGeometry();
+    _objectivePoints = objectivePoints || [];
     _spawnPoints = spawns;
     _teleporters = teleporters || [];
     _navmesh = navmesh || [];
@@ -560,7 +562,7 @@ _init();
 // through the `world` getter (including the per-tick capsule sync), so the swap is picked up on the
 // very next tick with no re-registration needed. The caller is responsible for respawning players
 // onto the new map's spawns — their old coordinates mean nothing in the new geometry.
-function setActiveWorld({ world, spawns, teleporters, navmesh, pickupPoints, vertices, indices, groupIds, name }) {
+function setActiveWorld({ world, spawns, teleporters, navmesh, pickupPoints, objectivePoints, vertices, indices, groupIds, name }) {
   if (!world) throw new Error('setActiveWorld: no world');
   _world = world;
   if (Array.isArray(spawns) && spawns.length) _spawnPoints = spawns;
@@ -573,6 +575,7 @@ function setActiveWorld({ world, spawns, teleporters, navmesh, pickupPoints, ver
   // Same reasoning again: a pickup point from the OLD map is a coordinate that no longer exists —
   // always replaced, never left stale.
   _pickupPoints = Array.isArray(pickupPoints) ? pickupPoints : [];
+  _objectivePoints = Array.isArray(objectivePoints) ? objectivePoints : [];   // never the old map's
   if (vertices) _vertices = vertices;
   if (indices) _indices = indices;
   if (groupIds) _groupIds = groupIds;
@@ -595,6 +598,7 @@ export default {
   get spawnPoints()  { return _spawnPoints; },
   get teleporters()  { return _teleporters; },
   get pickupPoints() { return _pickupPoints; },
+  get objectivePoints() { return _objectivePoints; },
   get navmesh()      { return _navmesh; },
   // Raw geometry — use to build an independent physics world (e.g. headless client)
   // so capsule state does not interfere with the server's shared bpw.world.

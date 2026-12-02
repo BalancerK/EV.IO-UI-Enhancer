@@ -2672,7 +2672,8 @@ let TDM_KILLS_TO_WIN = S.define({
   category: "Gameplay", label: "Team deathmatch: kills to win",
   desc: "The first team to this many kills wins the round (official 50). The round also ends on the timer.",
 }, (v) => { TDM_KILLS_TO_WIN = v; });
-function isTeamMode() { const m = S.get("gameMode"); return m === "team_deathmatch" || m === "infection" || m === "last_team_standing"; }
+function isTeamMode() { const m = S.get("gameMode"); return m === "team_deathmatch" || m === "infection" || m === "last_team_standing" || m === "capture_the_flag"; }
+function isCtf() { return S.get("gameMode") === "capture_the_flag"; }
 function isLts() { return S.get("gameMode") === "last_team_standing"; }
 function isTdm() { return S.get("gameMode") === "team_deathmatch"; }
 function isInfection() { return S.get("gameMode") === "infection"; }
@@ -2680,8 +2681,8 @@ function modeKillsToWin() { return isTdm() ? TDM_KILLS_TO_WIN : undefined; }
 // Kill-triggered regen exists only where the mode defines regenXTicksAfterKill (deathmatch, swords,
 // sniper_shotgun: 20). team_deathmatch and survival leave it undefined, so the client never heals on a
 // kill there and neither may we, or health disagrees after every kill.
-function modeHasKillRegen() { const m = S.get("gameMode"); return m !== "team_deathmatch" && m !== "survival" && m !== "infection" && m !== "last_team_standing"; }
-function _blankTeamScore() { return { kills: 0, deaths: 0, score: 0, round_wins: 0 }; }
+function modeHasKillRegen() { const m = S.get("gameMode"); return m !== "team_deathmatch" && m !== "survival" && m !== "infection" && m !== "last_team_standing" && m !== "capture_the_flag"; }
+function _blankTeamScore() { return { kills: 0, deaths: 0, score: 0, round_wins: 0, flags: 0 }; }
 // Where to splice extra blocks into a tick body: before 280 — and before a 279 riding just ahead of
 // it, which the decoder reads as part of the same trailer (279 -> 280 -> 281 -> 296...).
 function _before280(body) {
@@ -2729,6 +2730,122 @@ function syncTeams(sessions) {
     setTeam(b, 3 - big); count[big]--; count[3 - big]++;
   }
 }
+// ── Capture the Flag ──────────────────────────────────────────────────────────────────────────
+// Client gameModes.capture_the_flag (flag, flagsToWin 5, showFlags) and an official private room on
+// Checkpoint (lagtest/official_mode_probe.js): each team's flag starts on its map stand (team 1 =
+// the map's first stand, team 2 = the second; y 0.7 below the stand point), "carried by" null and
+// "at base" true — the client draws flags and the HUD status from these fields alone (328-343).
+// Maps without stands fall back to a random spawn + 1 (official placement function `h`).
+// The pickup/capture rules run on official servers only (official bots never touch a flag, so
+// none could be watched); these are the standard ones and fit the client's data:
+//   touch the enemy flag -> carry it: the flag (weapon 523, a melee) is your only weapon, you
+//   cannot switch (playerHasFlag); die and it drops where you fell. A dropped flag goes home after
+//   FLAG_RESPAWN_TIME (600 ticks) or at once when one of its own team touches it. Bring the enemy
+//   flag to your own stand while your flag is home -> +1 team flags (294) and +1 captured flags for
+//   you (225). First to flagsToWin wins; otherwise the timer decides (the client compares flags).
+let CTF_FLAGS_TO_WIN = S.define({
+  key: "ctfFlagsToWin", env: "EVIO_CTF_FLAGS_TO_WIN", type: "int", def: 5, min: 1, max: 50,
+  category: "Gameplay", label: "Capture the flag: flags to win",
+  desc: "The first team to capture this many flags wins the round (official 5). The round also ends on the timer.",
+}, (v) => { CTF_FLAGS_TO_WIN = v; });
+const FLAG_WEAPON_ID = 523;            // GameConstants.WPN_ID_FLAG
+const FLAG_RETURN_TICKS = 600;         // GameConstants.FLAG_RESPAWN_TIME
+const FLAG_TOUCH_RADIUS = 2.2, FLAG_TOUCH_HEIGHT = 3;
+
+function ctfStands() {
+  if (match._ctfStandsGen === match.mapGeneration && match._ctfStands) return match._ctfStands;
+  const pts = bpw.objectivePoints || [];
+  let stands;
+  if (pts.length >= 2) {
+    stands = { 1: { x: pts[0].x, y: pts[0].y - 0.7, z: pts[0].z }, 2: { x: pts[1].x, y: pts[1].y - 0.7, z: pts[1].z } };
+  } else {
+    const sp = activeSpawnPoints();
+    const a = sp[Math.floor(Math.random() * sp.length)] || { x: 0, y: 0, z: 0 };
+    let b = sp[Math.floor(Math.random() * sp.length)] || a;
+    for (let i = 0; i < 8 && b === a && sp.length > 1; i++) b = sp[Math.floor(Math.random() * sp.length)];
+    stands = { 1: { x: a.x, y: a.y + 1, z: a.z }, 2: { x: b.x, y: b.y + 1, z: b.z } };
+  }
+  match._ctfStands = stands; match._ctfStandsGen = match.mapGeneration;
+  return stands;
+}
+function resetCtf() {
+  const st = ctfStands();
+  match.ctf = {
+    1: { x: st[1].x, y: st[1].y, z: st[1].z, carrier: null, home: true, dropTicks: 0 },
+    2: { x: st[2].x, y: st[2].y, z: st[2].z, carrier: null, home: true, dropTicks: 0 },
+  };
+}
+function _ctfGive(p, team) {
+  p._ctfCarrying = team;
+  p._ctfPrevWeapon = p.equippedWeaponId;
+  p.equippedWeaponId = FLAG_WEAPON_ID;
+  p.weaponSendCount = WEAPON_SEND_REPEAT_TICKS;
+}
+function _ctfTake(p) {
+  if (!p || !p._ctfCarrying) return;
+  p._ctfCarrying = 0;
+  const back = Array.isArray(p.weaponList) && p.weaponList.includes(p._ctfPrevWeapon) ? p._ctfPrevWeapon
+    : (Array.isArray(p.weaponList) && p.weaponList.length ? p.weaponList[0] : SWORD_WEAPON_ID);
+  p.equippedWeaponId = back;
+  p.weaponSendCount = WEAPON_SEND_REPEAT_TICKS;
+}
+function _ctfHome(f, team) {
+  const st = ctfStands()[team];
+  f.x = st.x; f.y = st.y; f.z = st.z; f.carrier = null; f.home = true; f.dropTicks = 0;
+}
+function _ctfTouching(p, f) {
+  return Math.hypot(p.position.x - f.x, p.position.z - f.z) <= FLAG_TOUCH_RADIUS && Math.abs(p.position.y - f.y) <= FLAG_TOUCH_HEIGHT;
+}
+function tickCtf(sessions) {
+  if (!match.ctf) resetCtf();
+  const byId = (id) => sessions.get(id);
+  for (const t of [1, 2]) {
+    const f = match.ctf[t];
+    if (f.carrier) {
+      const cs = byId(f.carrier), cp = cs && cs.playerState;
+      if (!cp || !cs.accepted || cp.healthPoints <= 0 || cp.deathStateTimer > 0 || cs.teamId === t || cp._holdForPlay) {
+        // carrier gone or down: the flag drops where they were
+        if (cp) { f.x = cp.position.x; f.y = cp.position.y; f.z = cp.position.z; _ctfTake(cp); }
+        f.carrier = null; f.home = false; f.dropTicks = 0;
+      } else { f.x = cp.position.x; f.y = cp.position.y; f.z = cp.position.z; }
+    } else if (!f.home && ++f.dropTicks >= FLAG_RETURN_TICKS) {
+      _ctfHome(f, t);
+    }
+  }
+  if (match.gameMode !== 0) return;
+  for (const s of sessions.values()) {
+    const p = s && s.accepted && s.playerState;
+    if (!p || !p.position || p._holdForPlay || p.healthPoints <= 0 || p.deathStateTimer > 0) continue;
+    const mine = s.teamId, foe = mine === 1 ? 2 : (mine === 2 ? 1 : 0);
+    if (!foe) continue;
+    const ef = match.ctf[foe], of = match.ctf[mine];
+    // pick up the enemy flag
+    if (!ef.carrier && !p._ctfCarrying && _ctfTouching(p, ef)) {
+      ef.carrier = s.playerId; ef.home = false; ef.dropTicks = 0;
+      _ctfGive(p, foe);
+      console.log(`[evio-local] CTF: ${s.displayName || s.playerId} took team ${foe}'s flag`);
+    }
+    // return your own dropped flag
+    if (!of.carrier && !of.home && _ctfTouching(p, of)) {
+      _ctfHome(of, mine);
+      console.log(`[evio-local] CTF: ${s.displayName || s.playerId} returned team ${mine}'s flag`);
+    }
+    // capture: carrying the enemy flag, at your own stand, with your flag home
+    if (p._ctfCarrying === foe && of.home) {
+      const st = ctfStands()[mine];
+      if (Math.hypot(p.position.x - st.x, p.position.z - st.z) <= FLAG_TOUCH_RADIUS && Math.abs(p.position.y - st.y) <= FLAG_TOUCH_HEIGHT) {
+        _ctfTake(p);
+        _ctfHome(ef, foe);
+        const ts = teamScore(mine); ts.flags = (ts.flags || 0) + 1;
+        p.flagCaptures = (p.flagCaptures || 0) + 1;
+        p._statsSendCount = STATS_SEND_RELIABILITY_TICKS;
+        console.log(`[evio-local] CTF: ${s.displayName || s.playerId} captured! team ${mine} flags ${ts.flags}`);
+        if (ts.flags >= CTF_FLAGS_TO_WIN) match.timer = Math.min(match.timer, 0);
+      }
+    }
+  }
+}
+
 // ── Last Team Standing ────────────────────────────────────────────────────────────────────────
 // Client gameModes.last_team_standing (countSubRounds 5, roundTime 60, timeBetweenSubRounds 5,
 // startDelay 5, resurrectionTime 3, noRespawn, useTeamSpawns, onlyTeamSpec) and an official private
@@ -3022,6 +3139,7 @@ function modeDisablesMapTeleporters() {
 }
 
 function processWeaponSwitch(playerState, heldSet, pressedSet) {
+  if (playerState && playerState._ctfCarrying) return;   // playerHasFlag: the flag is the only weapon
   const list = playerState.weaponList;
   if (!Array.isArray(list) || list.length < 2) return;
   const usable = (w) => { const a = weaponSlotAmmo(playerState, w); return a.reserve > 0 || a.magazine > 0; };
@@ -6947,6 +7065,8 @@ let FALL_DEATH_Y = S.define({
 // Per-tick: advance the death state; respawn (full HP, new spawn, zero velocity) after the timer.
 function processDeathRespawn(sessions) {
   syncTeams(sessions);
+  if (isCtf()) tickCtf(sessions);
+  else if (match.ctf) { for (const s of sessions.values()) if (s && s.playerState) _ctfTake(s.playerState); match.ctf = null; }
   for (const s of sessions.values()) {
     const p = s.accepted && s.playerState;
     if (!p) continue;
@@ -9299,6 +9419,11 @@ function appendPlayerTickBody(body, playerId, playerState = createPlayerSimState
       if (wl.includes(ZOMBIE_MELEE_WEAPON_ID)) body.push(135, ZOMBIE_MELEE_WEAPON_ID, 132, 999999, 133, 999999, 134, 0);
       else body.push(135, -1, ZOMBIE_MELEE_WEAPON_ID);   // a human again (new round)
     }
+    if (isCtf()) {
+      // playerHasFlag = weapons[523].clip > 0: the carried flag is a weapon slot
+      if (playerState._ctfCarrying) body.push(135, FLAG_WEAPON_ID, 132, 999999, 133, 999999, 134, 0);
+      else body.push(135, -1, FLAG_WEAPON_ID);
+    }
   }
   body.push(
       // 136/137 position + velocity at SIX decimals, not the default four.
@@ -9536,6 +9661,7 @@ function appendPlayerTickBody(body, playerId, playerState = createPlayerSimState
       219, playerState.botKills | 0,
       223, playerState.bossKills | 0,
       224, playerState.revives | 0,
+      ...(isCtf() ? [225, playerState.flagCaptures | 0] : []),   // playerScore.flags ("Captured Flags")
       226, playerState.assists | 0,
     );
   }
@@ -9739,7 +9865,7 @@ function buildTickBody(playerId, tick, playerState = createPlayerSimState(), pee
   if (isTeamMode()) {
     for (const t of [1, 2]) {
       const ts = teamScore(t);
-      body.push(296, t, 283, ts.kills | 0, 284, ts.deaths | 0, 285, Math.round(ts.score) | 0, 286, ts.round_wins | 0);
+      body.push(296, t, 283, ts.kills | 0, 284, ts.deaths | 0, 285, Math.round(ts.score) | 0, 286, ts.round_wins | 0, 294, ts.flags | 0);
     }
   }
   // 297 gameStartsIn: last team standing's "Game starts in N sec" (0 once play is under way).
@@ -9760,6 +9886,15 @@ function buildTickBody(playerId, tick, playerState = createPlayerSimState(), pee
   // state it cannot ride in the header: the client's single ascending scan would stall on it and
   // silently drop every player block. Stays absent until a portal is actually used.
   if (match.teleporterUseTicks.length) trailer(308, match.teleporterUseTicks);
+  // 328-343 the flags (positions, carriers, at-base, stands) — after 308 in the decoder's order.
+  if (isCtf()) {
+    if (!match.ctf) resetCtf();
+    const f1 = match.ctf[1], f2 = match.ctf[2], st = ctfStands();
+    const r = (v) => Math.round(v * 1000) / 1000;
+    body.push(328, r(f1.x), 329, r(f1.y), 330, r(f1.z), 331, r(f2.x), 332, r(f2.y), 333, r(f2.z),
+      334, f1.carrier, 335, f2.carrier, 336, !!f1.home, 337, !!f2.home,
+      338, r(st[1].x), 339, r(st[1].y), 340, r(st[1].z), 341, r(st[2].x), 342, r(st[2].y), 343, r(st[2].z));
+  }
 
   return body;
 }
@@ -10448,7 +10583,7 @@ async function loadTestMap(sessions, bytes, name) {
 function applyLoadedMap(sessions, loaded) {
   bpw.setActiveWorld({
     world: loaded.world, spawns: loaded.spawns, teleporters: loaded.teleporters,
-    navmesh: loaded.navmesh, pickupPoints: loaded.pickupPoints,
+    navmesh: loaded.navmesh, pickupPoints: loaded.pickupPoints, objectivePoints: loaded.objectivePoints,
     vertices: loaded.vertices,
     indices: loaded.indices, groupIds: loaded.groupIds, name: loaded.map.title,
   });
@@ -10536,6 +10671,7 @@ function resetSessionInputStream(session) {
 function startNewRound(sessions) {
   match.round += 1;
   resetTeamScores();
+  if (match.ctf || isCtf()) { for (const s of sessions.values()) if (s && s.playerState) _ctfTake(s.playerState); match.ctf = null; }
   if (isInfection()) dealInfection(sessions);
   else if (isTeamMode()) reshuffleTeams(sessions);
   resetMatchTimer();
@@ -11038,7 +11174,7 @@ let SWORD_BOT_LEVEL = S.define({
 // applyDamage's gameMode branch. Everything below is additive: when gameMode is "deathmatch"
 // (the default), none of this runs and behavior is unchanged from before this section existed.
 let GAME_MODE = S.define({
-  key: "gameMode", env: "EVIO_GAME_MODE", type: "enum", choices: ["deathmatch", "survival", "sniper_shotgun", "swords", "team_deathmatch", "infection", "last_team_standing"], def: "deathmatch",
+  key: "gameMode", env: "EVIO_GAME_MODE", type: "enum", choices: ["deathmatch", "survival", "sniper_shotgun", "swords", "team_deathmatch", "infection", "last_team_standing", "capture_the_flag"], def: "deathmatch",
   category: "Survival", label: "Game mode",
   desc: "\"deathmatch\" (default, respawn-on-timer, PvP) or \"survival\" (co-op vs. escalating "
       + "bot waves, no respawn, no PvP — see the other Survival settings for the wave curve). "
@@ -11902,8 +12038,10 @@ function adminAction(sessionId, action, arg) {
     case "teleport": {
       if (!p) return { ok: false, err: "no player state" };
       const spawns = activeSpawnPoints();
+      // arg: a spawn index, or "x,y,z" world coordinates
+      const xyz = typeof arg === "string" && /^\s*-?[\d.]+\s*,\s*-?[\d.]+\s*,\s*-?[\d.]+\s*$/.test(arg) ? arg.split(",").map(Number) : null;
       const idx = Number.isFinite(Number(arg)) ? Math.abs(Math.round(Number(arg))) % spawns.length : 0;
-      const sp = spawns[idx];
+      const sp = xyz ? { x: xyz[0], y: xyz[1], z: xyz[2] } : spawns[idx];
       if (!sp) return { ok: false, err: "no spawn points" };
       p.position.x = sp.x; p.position.y = sp.y; p.position.z = sp.z;
       p.velocity.x = 0; p.velocity.y = 0; p.velocity.z = 0;

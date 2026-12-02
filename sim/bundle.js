@@ -19008,6 +19008,7 @@ var EvioSim = (() => {
       teleporters: geo.teleporters,
       navmesh: geo.navmesh,
       pickupPoints: geo.pickupPoints,
+      objectivePoints: geo.objectivePoints || [],
       vertices: geo.vertices,
       indices: geo.indices,
       groupIds: geo.groupIds
@@ -19152,6 +19153,7 @@ var EvioSim = (() => {
   var _gameSettings = null;
   var _spawnPoints = null;
   var _teleporters = [];
+  var _objectivePoints = [];
   var _pickupPoints = [];
   var _navmesh = [];
   var _vertices = null;
@@ -19165,7 +19167,8 @@ var EvioSim = (() => {
   });
   async function _init() {
     try {
-      const { vertices, indices, groupIds, spawns, teleporters, navmesh, pickupPoints } = await loadBishopGeometry();
+      const { vertices, indices, groupIds, spawns, teleporters, navmesh, pickupPoints, objectivePoints } = await loadBishopGeometry();
+      _objectivePoints = objectivePoints || [];
       _spawnPoints = spawns;
       _teleporters = teleporters || [];
       _navmesh = navmesh || [];
@@ -19185,13 +19188,14 @@ var EvioSim = (() => {
     }
   }
   _init();
-  function setActiveWorld({ world, spawns, teleporters, navmesh, pickupPoints, vertices, indices, groupIds, name }) {
+  function setActiveWorld({ world, spawns, teleporters, navmesh, pickupPoints, objectivePoints, vertices, indices, groupIds, name }) {
     if (!world) throw new Error("setActiveWorld: no world");
     _world = world;
     if (Array.isArray(spawns) && spawns.length) _spawnPoints = spawns;
     _teleporters = Array.isArray(teleporters) ? teleporters : [];
     _navmesh = Array.isArray(navmesh) ? navmesh : [];
     _pickupPoints = Array.isArray(pickupPoints) ? pickupPoints : [];
+    _objectivePoints = Array.isArray(objectivePoints) ? objectivePoints : [];
     if (vertices) _vertices = vertices;
     if (indices) _indices = indices;
     if (groupIds) _groupIds = groupIds;
@@ -19223,6 +19227,9 @@ var EvioSim = (() => {
     },
     get pickupPoints() {
       return _pickupPoints;
+    },
+    get objectivePoints() {
+      return _objectivePoints;
     },
     get navmesh() {
       return _navmesh;
@@ -21779,6 +21786,7 @@ var EvioSim = (() => {
     { id: "team_deathmatch", label: "Team Deathmatch" },
     { id: "infection", label: "Infection" },
     { id: "last_team_standing", label: "Last Team Standing" },
+    { id: "capture_the_flag", label: "Capture the Flag" },
     { id: "swords", label: "Swords" },
     { id: "sniper_shotgun", label: "Sniper Shotgun" },
     { id: "survival", label: "Survival" }
@@ -21809,6 +21817,7 @@ var EvioSim = (() => {
     tdmKillsToWin: ["match", B2, ["team_deathmatch"]],
     ltsSubRounds: ["match", B2, ["last_team_standing"]],
     ltsRoundTicks: ["match", B2, ["last_team_standing"]],
+    ctfFlagsToWin: ["match", B2, ["capture_the_flag"]],
     // ── Survival internals (the rest of the Survival category is basic, see survivalKey) ──────
     survivalBotRemovalGraceTicks: ["match", A2, ["survival"]],
     survivalMultiBossEveryNWaves: ["match", A2, ["survival"]],
@@ -22485,6 +22494,7 @@ var EvioSim = (() => {
       teleporters: built.teleporters || [],
       navmesh: built.navmesh || [],
       pickupPoints: built.pickupPoints || [],
+      objectivePoints: built.objectivePoints || [],
       vertices: built.vertices,
       indices: built.indices,
       groupIds: built.groupIds,
@@ -22545,6 +22555,7 @@ var EvioSim = (() => {
       teleporters: built.teleporters || [],
       navmesh: built.navmesh || [],
       pickupPoints: built.pickupPoints || [],
+      objectivePoints: built.objectivePoints || [],
       vertices: built.vertices,
       indices: built.indices,
       groupIds: built.groupIds,
@@ -24858,7 +24869,10 @@ var EvioSim = (() => {
   });
   function isTeamMode() {
     const m2 = get("gameMode");
-    return m2 === "team_deathmatch" || m2 === "infection" || m2 === "last_team_standing";
+    return m2 === "team_deathmatch" || m2 === "infection" || m2 === "last_team_standing" || m2 === "capture_the_flag";
+  }
+  function isCtf() {
+    return get("gameMode") === "capture_the_flag";
   }
   function isLts() {
     return get("gameMode") === "last_team_standing";
@@ -24874,10 +24888,10 @@ var EvioSim = (() => {
   }
   function modeHasKillRegen() {
     const m2 = get("gameMode");
-    return m2 !== "team_deathmatch" && m2 !== "survival" && m2 !== "infection" && m2 !== "last_team_standing";
+    return m2 !== "team_deathmatch" && m2 !== "survival" && m2 !== "infection" && m2 !== "last_team_standing" && m2 !== "capture_the_flag";
   }
   function _blankTeamScore() {
-    return { kills: 0, deaths: 0, score: 0, round_wins: 0 };
+    return { kills: 0, deaths: 0, score: 0, round_wins: 0, flags: 0 };
   }
   function _before280(body) {
     const i2 = body.lastIndexOf(280);
@@ -24933,6 +24947,131 @@ var EvioSim = (() => {
       setTeam(b2, 3 - big);
       count[big]--;
       count[3 - big]++;
+    }
+  }
+  var CTF_FLAGS_TO_WIN = define({
+    key: "ctfFlagsToWin",
+    env: "EVIO_CTF_FLAGS_TO_WIN",
+    type: "int",
+    def: 5,
+    min: 1,
+    max: 50,
+    category: "Gameplay",
+    label: "Capture the flag: flags to win",
+    desc: "The first team to capture this many flags wins the round (official 5). The round also ends on the timer."
+  }, (v2) => {
+    CTF_FLAGS_TO_WIN = v2;
+  });
+  var FLAG_WEAPON_ID = 523;
+  var FLAG_RETURN_TICKS = 600;
+  var FLAG_TOUCH_RADIUS = 2.2;
+  var FLAG_TOUCH_HEIGHT = 3;
+  function ctfStands() {
+    if (match._ctfStandsGen === match.mapGeneration && match._ctfStands) return match._ctfStands;
+    const pts = physics_world_default.objectivePoints || [];
+    let stands;
+    if (pts.length >= 2) {
+      stands = { 1: { x: pts[0].x, y: pts[0].y - 0.7, z: pts[0].z }, 2: { x: pts[1].x, y: pts[1].y - 0.7, z: pts[1].z } };
+    } else {
+      const sp2 = activeSpawnPoints();
+      const a2 = sp2[Math.floor(Math.random() * sp2.length)] || { x: 0, y: 0, z: 0 };
+      let b2 = sp2[Math.floor(Math.random() * sp2.length)] || a2;
+      for (let i2 = 0; i2 < 8 && b2 === a2 && sp2.length > 1; i2++) b2 = sp2[Math.floor(Math.random() * sp2.length)];
+      stands = { 1: { x: a2.x, y: a2.y + 1, z: a2.z }, 2: { x: b2.x, y: b2.y + 1, z: b2.z } };
+    }
+    match._ctfStands = stands;
+    match._ctfStandsGen = match.mapGeneration;
+    return stands;
+  }
+  function resetCtf() {
+    const st2 = ctfStands();
+    match.ctf = {
+      1: { x: st2[1].x, y: st2[1].y, z: st2[1].z, carrier: null, home: true, dropTicks: 0 },
+      2: { x: st2[2].x, y: st2[2].y, z: st2[2].z, carrier: null, home: true, dropTicks: 0 }
+    };
+  }
+  function _ctfGive(p2, team) {
+    p2._ctfCarrying = team;
+    p2._ctfPrevWeapon = p2.equippedWeaponId;
+    p2.equippedWeaponId = FLAG_WEAPON_ID;
+    p2.weaponSendCount = WEAPON_SEND_REPEAT_TICKS;
+  }
+  function _ctfTake(p2) {
+    if (!p2 || !p2._ctfCarrying) return;
+    p2._ctfCarrying = 0;
+    const back = Array.isArray(p2.weaponList) && p2.weaponList.includes(p2._ctfPrevWeapon) ? p2._ctfPrevWeapon : Array.isArray(p2.weaponList) && p2.weaponList.length ? p2.weaponList[0] : SWORD_WEAPON_ID2;
+    p2.equippedWeaponId = back;
+    p2.weaponSendCount = WEAPON_SEND_REPEAT_TICKS;
+  }
+  function _ctfHome(f2, team) {
+    const st2 = ctfStands()[team];
+    f2.x = st2.x;
+    f2.y = st2.y;
+    f2.z = st2.z;
+    f2.carrier = null;
+    f2.home = true;
+    f2.dropTicks = 0;
+  }
+  function _ctfTouching(p2, f2) {
+    return Math.hypot(p2.position.x - f2.x, p2.position.z - f2.z) <= FLAG_TOUCH_RADIUS && Math.abs(p2.position.y - f2.y) <= FLAG_TOUCH_HEIGHT;
+  }
+  function tickCtf(sessions) {
+    if (!match.ctf) resetCtf();
+    const byId = (id2) => sessions.get(id2);
+    for (const t2 of [1, 2]) {
+      const f2 = match.ctf[t2];
+      if (f2.carrier) {
+        const cs2 = byId(f2.carrier), cp2 = cs2 && cs2.playerState;
+        if (!cp2 || !cs2.accepted || cp2.healthPoints <= 0 || cp2.deathStateTimer > 0 || cs2.teamId === t2 || cp2._holdForPlay) {
+          if (cp2) {
+            f2.x = cp2.position.x;
+            f2.y = cp2.position.y;
+            f2.z = cp2.position.z;
+            _ctfTake(cp2);
+          }
+          f2.carrier = null;
+          f2.home = false;
+          f2.dropTicks = 0;
+        } else {
+          f2.x = cp2.position.x;
+          f2.y = cp2.position.y;
+          f2.z = cp2.position.z;
+        }
+      } else if (!f2.home && ++f2.dropTicks >= FLAG_RETURN_TICKS) {
+        _ctfHome(f2, t2);
+      }
+    }
+    if (match.gameMode !== 0) return;
+    for (const s2 of sessions.values()) {
+      const p2 = s2 && s2.accepted && s2.playerState;
+      if (!p2 || !p2.position || p2._holdForPlay || p2.healthPoints <= 0 || p2.deathStateTimer > 0) continue;
+      const mine = s2.teamId, foe = mine === 1 ? 2 : mine === 2 ? 1 : 0;
+      if (!foe) continue;
+      const ef = match.ctf[foe], of = match.ctf[mine];
+      if (!ef.carrier && !p2._ctfCarrying && _ctfTouching(p2, ef)) {
+        ef.carrier = s2.playerId;
+        ef.home = false;
+        ef.dropTicks = 0;
+        _ctfGive(p2, foe);
+        console.log(`[evio-local] CTF: ${s2.displayName || s2.playerId} took team ${foe}'s flag`);
+      }
+      if (!of.carrier && !of.home && _ctfTouching(p2, of)) {
+        _ctfHome(of, mine);
+        console.log(`[evio-local] CTF: ${s2.displayName || s2.playerId} returned team ${mine}'s flag`);
+      }
+      if (p2._ctfCarrying === foe && of.home) {
+        const st2 = ctfStands()[mine];
+        if (Math.hypot(p2.position.x - st2.x, p2.position.z - st2.z) <= FLAG_TOUCH_RADIUS && Math.abs(p2.position.y - st2.y) <= FLAG_TOUCH_HEIGHT) {
+          _ctfTake(p2);
+          _ctfHome(ef, foe);
+          const ts2 = teamScore(mine);
+          ts2.flags = (ts2.flags || 0) + 1;
+          p2.flagCaptures = (p2.flagCaptures || 0) + 1;
+          p2._statsSendCount = STATS_SEND_RELIABILITY_TICKS;
+          console.log(`[evio-local] CTF: ${s2.displayName || s2.playerId} captured! team ${mine} flags ${ts2.flags}`);
+          if (ts2.flags >= CTF_FLAGS_TO_WIN) match.timer = Math.min(match.timer, 0);
+        }
+      }
     }
   }
   var LTS_SUBROUNDS = define({
@@ -25246,6 +25385,7 @@ var EvioSim = (() => {
     return MODES_WITHOUT_MAP_TELEPORTERS.has(GAME_MODE);
   }
   function processWeaponSwitch(playerState, heldSet, pressedSet) {
+    if (playerState && playerState._ctfCarrying) return;
     const list2 = playerState.weaponList;
     if (!Array.isArray(list2) || list2.length < 2) return;
     const usable = (w2) => {
@@ -28391,6 +28531,11 @@ var EvioSim = (() => {
   });
   function processDeathRespawn(sessions) {
     syncTeams(sessions);
+    if (isCtf()) tickCtf(sessions);
+    else if (match.ctf) {
+      for (const s2 of sessions.values()) if (s2 && s2.playerState) _ctfTake(s2.playerState);
+      match.ctf = null;
+    }
     for (const s2 of sessions.values()) {
       const p2 = s2.accepted && s2.playerState;
       if (!p2) continue;
@@ -30141,6 +30286,10 @@ var EvioSim = (() => {
         if (wl2.includes(ZOMBIE_MELEE_WEAPON_ID)) body.push(135, ZOMBIE_MELEE_WEAPON_ID, 132, 999999, 133, 999999, 134, 0);
         else body.push(135, -1, ZOMBIE_MELEE_WEAPON_ID);
       }
+      if (isCtf()) {
+        if (playerState._ctfCarrying) body.push(135, FLAG_WEAPON_ID, 132, 999999, 133, 999999, 134, 0);
+        else body.push(135, -1, FLAG_WEAPON_ID);
+      }
     }
     body.push(
       // 136/137 position + velocity at SIX decimals, not the default four.
@@ -30420,6 +30569,8 @@ var EvioSim = (() => {
         playerState.bossKills | 0,
         224,
         playerState.revives | 0,
+        ...isCtf() ? [225, playerState.flagCaptures | 0] : [],
+        // playerScore.flags ("Captured Flags")
         226,
         playerState.assists | 0
       );
@@ -30515,13 +30666,52 @@ var EvioSim = (() => {
     if (isTeamMode()) {
       for (const t2 of [1, 2]) {
         const ts2 = teamScore(t2);
-        body.push(296, t2, 283, ts2.kills | 0, 284, ts2.deaths | 0, 285, Math.round(ts2.score) | 0, 286, ts2.round_wins | 0);
+        body.push(296, t2, 283, ts2.kills | 0, 284, ts2.deaths | 0, 285, Math.round(ts2.score) | 0, 286, ts2.round_wins | 0, 294, ts2.flags | 0);
       }
     }
     if (isLts()) body.push(297, match.gameMode === MATCH_STATE_WAITING ? match.gameStartsIn | 0 : 0);
     trailer(298, match.gameMode === MATCH_STATE_WAITING ? 999999 : match.roundStartTick);
     trailer(306, GAME_MODE === "survival" && survivalState.activeSpecialWave ? survivalState.activeSpecialWave.name : null);
     if (match.teleporterUseTicks.length) trailer(308, match.teleporterUseTicks);
+    if (isCtf()) {
+      if (!match.ctf) resetCtf();
+      const f1 = match.ctf[1], f2 = match.ctf[2], st2 = ctfStands();
+      const r2 = (v2) => Math.round(v2 * 1e3) / 1e3;
+      body.push(
+        328,
+        r2(f1.x),
+        329,
+        r2(f1.y),
+        330,
+        r2(f1.z),
+        331,
+        r2(f2.x),
+        332,
+        r2(f2.y),
+        333,
+        r2(f2.z),
+        334,
+        f1.carrier,
+        335,
+        f2.carrier,
+        336,
+        !!f1.home,
+        337,
+        !!f2.home,
+        338,
+        r2(st2[1].x),
+        339,
+        r2(st2[1].y),
+        340,
+        r2(st2[1].z),
+        341,
+        r2(st2[2].x),
+        342,
+        r2(st2[2].y),
+        343,
+        r2(st2[2].z)
+      );
+    }
     return body;
   }
   function extractPlayerSpawnDelta(body) {
@@ -31039,6 +31229,7 @@ ${match.mapThumbUrl || ""}`;
       teleporters: loaded.teleporters,
       navmesh: loaded.navmesh,
       pickupPoints: loaded.pickupPoints,
+      objectivePoints: loaded.objectivePoints,
       vertices: loaded.vertices,
       indices: loaded.indices,
       groupIds: loaded.groupIds,
@@ -31122,6 +31313,10 @@ ${match.mapThumbUrl || ""}`;
   function startNewRound(sessions) {
     match.round += 1;
     resetTeamScores();
+    if (match.ctf || isCtf()) {
+      for (const s2 of sessions.values()) if (s2 && s2.playerState) _ctfTake(s2.playerState);
+      match.ctf = null;
+    }
     if (isInfection()) dealInfection(sessions);
     else if (isTeamMode()) reshuffleTeams(sessions);
     resetMatchTimer();
@@ -31509,7 +31704,7 @@ ${match.mapThumbUrl || ""}`;
     key: "gameMode",
     env: "EVIO_GAME_MODE",
     type: "enum",
-    choices: ["deathmatch", "survival", "sniper_shotgun", "swords", "team_deathmatch", "infection", "last_team_standing"],
+    choices: ["deathmatch", "survival", "sniper_shotgun", "swords", "team_deathmatch", "infection", "last_team_standing", "capture_the_flag"],
     def: "deathmatch",
     category: "Survival",
     label: "Game mode",
@@ -32353,8 +32548,9 @@ ${match.mapThumbUrl || ""}`;
       case "teleport": {
         if (!p2) return { ok: false, err: "no player state" };
         const spawns = activeSpawnPoints();
+        const xyz = typeof arg === "string" && /^\s*-?[\d.]+\s*,\s*-?[\d.]+\s*,\s*-?[\d.]+\s*$/.test(arg) ? arg.split(",").map(Number) : null;
         const idx = Number.isFinite(Number(arg)) ? Math.abs(Math.round(Number(arg))) % spawns.length : 0;
-        const sp2 = spawns[idx];
+        const sp2 = xyz ? { x: xyz[0], y: xyz[1], z: xyz[2] } : spawns[idx];
         if (!sp2) return { ok: false, err: "no spawn points" };
         p2.position.x = sp2.x;
         p2.position.y = sp2.y;
