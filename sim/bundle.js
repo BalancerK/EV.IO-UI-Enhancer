@@ -19544,8 +19544,10 @@ var EvioSim = (() => {
       126,
       weaponId,
       // -1 while held: dataById[-1] is undefined, so no first-person model is built at all.
+      // A mode with a fixed weapon set (spawnWithInfAmmoWeapons) equips its own first weapon; the
+      // primary fields above keep the player's loadout, as the client does.
       127,
-      noWeapon ? -1 : weaponId,
+      noWeapon ? -1 : Number.isFinite(options.equippedWeaponId) ? options.equippedWeaponId : weaponId,
       128,
       -1,
       129,
@@ -19557,7 +19559,12 @@ var EvioSim = (() => {
       // the primary weapon (abilityLoadoutId) + the sword (featureFlags.Q67s71q = nid 262,
       // infinite ammo). We replicate that so the player spawns dual-wielding and can switch.
     );
-    if (!noWeapon && weaponId !== SWORD_WEAPON_ID) {
+    if (!noWeapon && Array.isArray(options.modeWeapons) && options.modeWeapons.length) {
+      for (const nid of options.modeWeapons) {
+        if (nid === SWORD_WEAPON_ID) continue;
+        body.push(135, nid, 132, 999999, 133, 50, 134, 0);
+      }
+    } else if (!noWeapon && weaponId !== SWORD_WEAPON_ID) {
       body.push(
         135,
         weaponId,
@@ -22396,6 +22403,14 @@ var EvioSim = (() => {
     resolve: (...parts) => parts.join("/"),
     basename: (p2) => String(p2).split(/[\\/]/).pop()
   };
+  function buildFirstSpawnBody2(options = {}) {
+    const def = modeLoadoutDef();
+    return buildFirstSpawnBody(def ? { ...options, modeWeapons: def.list, equippedWeaponId: def.equipped } : options);
+  }
+  function buildStatePacket2(options = {}) {
+    const def = modeLoadoutDef();
+    return buildStatePacket(def ? { ...options, modeWeapons: def.list, equippedWeaponId: def.equipped } : options);
+  }
   var MAX_ABILITY_SEED_LEN = Math.max(Math.max(...Object.keys(ABILITY_TABLES).map(Number)) + 1, DEFAULT_ABILITY_BUILD.length);
   function _sanitizeAbilitySeed(arr) {
     if (!Array.isArray(arr)) return [];
@@ -24124,6 +24139,7 @@ var EvioSim = (() => {
     if (!p2) return;
     const carried = p2.pickupAmmo ? Object.keys(p2.pickupAmmo).map(Number) : [];
     p2.weaponTiers = {};
+    p2._pickupMagAmmo = {};
     if (carried.length === 0) {
       p2.pickupAmmo = {};
       return;
@@ -24172,7 +24188,7 @@ var EvioSim = (() => {
     console.log(`[evio-local] weapon pickup: ${p2.id || p2._ownerSid} grabbed nid=${nid} (+${grant}, ${alreadyCarried ? "stacked to" : "new slot,"} ${p2.pickupAmmo[nid]} rounds total)`);
   }
   function processWeaponPickups(sessions, tick) {
-    if (!PICKUP_ENABLED) return;
+    if (!PICKUP_ENABLED || modeDisablesWeaponSpawns()) return;
     const pts = physics_world_default.pickupPoints || [];
     if (pts.length !== _pickupState.length) _resetPickupState();
     if (!pts.length) return;
@@ -24239,6 +24255,7 @@ var EvioSim = (() => {
   }
   var _pickupBlockCache = { tick: -1, block: null };
   function flushWeaponPickups(body, delta = null) {
+    if (modeDisablesWeaponSpawns()) return;
     const now = _live.globalTick || 0;
     if (_pickupBlockCache.tick !== now || !_pickupBlockCache.block) {
       _pickupBlockCache.tick = now;
@@ -24574,6 +24591,37 @@ var EvioSim = (() => {
     return { reserve, magazine };
   }
   var MODES_WITHOUT_MAP_TELEPORTERS = /* @__PURE__ */ new Set(["survival", "survival_earn"]);
+  var MODE_LOADOUTS = {
+    sniper_shotgun: { weapons: [6, 7], disableAllWeaponSpawns: true }
+  };
+  function modeLoadoutDef() {
+    const m2 = MODE_LOADOUTS[GAME_MODE];
+    if (!m2) return null;
+    const list2 = [.../* @__PURE__ */ new Set([...m2.weapons, SWORD_WEAPON_ID2])].sort((a2, b2) => a2 - b2);
+    const equipped = list2.find((w2) => w2 !== SWORD_WEAPON_ID2);
+    return { list: list2, equipped: equipped !== void 0 ? equipped : SWORD_WEAPON_ID2 };
+  }
+  function modeDisablesWeaponSpawns() {
+    const m2 = MODE_LOADOUTS[GAME_MODE];
+    return !!(m2 && m2.disableAllWeaponSpawns);
+  }
+  function enforceModeLoadout(p2) {
+    const def = modeLoadoutDef();
+    if (!def || !p2) return false;
+    const cur = Array.isArray(p2.weaponList) ? p2.weaponList : [];
+    if (cur.length === def.list.length && def.list.every((w2, i2) => cur[i2] === w2)) return false;
+    p2.weaponList = def.list.slice();
+    p2.pickupAmmo = {};
+    p2._pickupMagAmmo = {};
+    p2.weaponTiers = {};
+    p2.backupWeaponId = p2.equippedWeaponId;
+    p2.equippedWeaponId = def.equipped;
+    p2._ammoGunId = def.equipped;
+    p2.gunAmmo = weaponClip(def.equipped, p2);
+    p2.reloadTicks = 0;
+    p2.weaponSendCount = WEAPON_SEND_REPEAT_TICKS;
+    return true;
+  }
   function modeDisablesMapTeleporters() {
     return MODES_WITHOUT_MAP_TELEPORTERS.has(GAME_MODE);
   }
@@ -26987,13 +27035,13 @@ var EvioSim = (() => {
       if (p2.deathStateTimer > 0 || p2.healthPoints <= 0) return;
       const isGun = !WEAPON_MELEE[p2.equippedWeaponId];
       if (isGun && p2._ammoGunId !== p2.equippedWeaponId) {
-        const isPickup = (nid) => p2.pickupAmmo && Object.prototype.hasOwnProperty.call(p2.pickupAmmo, nid);
-        if (isPickup(p2._ammoGunId)) {
+        const isGunNid = (nid) => Number.isFinite(nid) && !WEAPON_MELEE[nid];
+        if (isGunNid(p2._ammoGunId)) {
           if (!p2._pickupMagAmmo) p2._pickupMagAmmo = {};
           p2._pickupMagAmmo[p2._ammoGunId] = p2.gunAmmo;
         }
         p2._ammoGunId = p2.equippedWeaponId;
-        if (isPickup(p2.equippedWeaponId) && p2._pickupMagAmmo && Object.prototype.hasOwnProperty.call(p2._pickupMagAmmo, p2.equippedWeaponId)) {
+        if (p2._pickupMagAmmo && Object.prototype.hasOwnProperty.call(p2._pickupMagAmmo, p2.equippedWeaponId)) {
           p2.gunAmmo = Math.max(0, Math.min(p2._pickupMagAmmo[p2.equippedWeaponId], weaponClip(p2.equippedWeaponId, p2)));
         } else {
           p2.gunAmmo = weaponClip(p2.equippedWeaponId, p2);
@@ -27532,6 +27580,7 @@ var EvioSim = (() => {
     for (const s2 of sessions.values()) {
       const p2 = s2.accepted && s2.playerState;
       if (!p2) continue;
+      enforceModeLoadout(p2);
       if (p2.deathStateTimer <= 0 && p2.healthPoints > 0 && p2.position && p2.position.y < FALL_DEATH_Y2) {
         applyDamage(p2, 999, null);
         if (LASTHITINFO_EVENTS) p2._lastHitWire = p2._pendingHit = { attackerSid: "", dmg: 0, wpnType: null, headshot: false, src: null, vec: null, myPos: null, point: null };
@@ -29611,7 +29660,7 @@ var EvioSim = (() => {
   }
   function buildPeerBootstrapDelta(peer) {
     if (!peer) return [];
-    return extractPlayerSpawnDelta(buildFirstSpawnBody({
+    return extractPlayerSpawnDelta(buildFirstSpawnBody2({
       tick: peer.tick || 1,
       playerId: peer.playerId,
       displayName: peer.displayName || `local-${peer.playerId}`,
@@ -30512,7 +30561,7 @@ ${match.mapThumbUrl || ""}`;
     key: "gameMode",
     env: "EVIO_GAME_MODE",
     type: "enum",
-    choices: ["deathmatch", "survival"],
+    choices: ["deathmatch", "survival", "sniper_shotgun"],
     def: "deathmatch",
     category: "Survival",
     label: "Game mode",
@@ -31750,7 +31799,7 @@ ${match.mapThumbUrl || ""}`;
           if (s2.pendingFullBootstrap) {
             s2.pendingFullBootstrap = false;
             resetDeltaState(s2);
-            body = buildFirstSpawnBody({
+            body = buildFirstSpawnBody2({
               tick: globalTick,
               playerId: s2.playerId,
               displayName: s2.displayName,
@@ -32627,7 +32676,7 @@ ${match.mapThumbUrl || ""}`;
               }
               console.log(`[evio-local] identity: uid=${session.uid} name=${JSON.stringify(session.displayName)} weapon=${session.weaponId} skin=${session.skinTargetId} skinUrl=${session.skinUrl || "(default)"} weaponSkins=${session.weaponSkins ? Object.keys(session.weaponSkins).join(",") : "(none)"}`);
               safeSend(ws2, ";1");
-              const packet = buildStatePacket({
+              const packet = buildStatePacket2({
                 tick: globalTick,
                 // Bootstrap carries the clock-sync value too — official sends 0 here as well, and
                 // a large value would set the client's tick period wrong from its very first frame.
@@ -32941,8 +32990,8 @@ ${match.mapThumbUrl || ""}`;
     _findExplosiveThreat,
     _bodyRelativeEscapeKeys,
     BOT_ENGAGE_DIST,
-    buildFirstSpawnBody,
-    buildStatePacket,
+    buildFirstSpawnBody: buildFirstSpawnBody2,
+    buildStatePacket: buildStatePacket2,
     buildTickBody,
     appendPlayerTickBody,
     appendPeerBootstraps,

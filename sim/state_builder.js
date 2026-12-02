@@ -226,7 +226,9 @@ function buildFirstSpawnBody(options = {}) {
     125, weaponId,
     126, weaponId,
     // -1 while held: dataById[-1] is undefined, so no first-person model is built at all.
-    127, noWeapon ? -1 : weaponId,
+    // A mode with a fixed weapon set (spawnWithInfAmmoWeapons) equips its own first weapon; the
+    // primary fields above keep the player's loadout, as the client does.
+    127, noWeapon ? -1 : (Number.isFinite(options.equippedWeaponId) ? options.equippedWeaponId : weaponId),
     128, -1,
     129, -1,
     130, -1,
@@ -239,7 +241,14 @@ function buildFirstSpawnBody(options = {}) {
 
   // The primary (gun) slot is omitted when the loadout IS the sword (sword-only mode), otherwise
   // the sword would be granted twice and the HUD would stack two identical weapon icons.
-  if (!noWeapon && weaponId !== SWORD_WEAPON_ID) {
+  if (!noWeapon && Array.isArray(options.modeWeapons) && options.modeWeapons.length) {
+    // Mode weapon set instead of the loadout gun (e.g. sniper_shotgun: Sniper + Shotgun, no
+    // primary — the client's own getInitWeaponObject builds exactly these).
+    for (const nid of options.modeWeapons) {
+      if (nid === SWORD_WEAPON_ID) continue;
+      body.push(135, nid, 132, 999999, 133, 50, 134, 0);
+    }
+  } else if (!noWeapon && weaponId !== SWORD_WEAPON_ID) {
     body.push(
       135, weaponId,        // primary (gun) slot
         132, 999999,        // reserve ammo — >999 so the HUD renders ∞ (bundle :64062); the live
