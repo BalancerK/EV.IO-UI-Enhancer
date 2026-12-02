@@ -19843,7 +19843,10 @@ var EvioSim = (() => {
     const weaponId = Number.isFinite(options.weaponId) ? options.weaponId : 4;
     const equippedWeaponId = Number.isFinite(options.equippedWeaponId) ? options.equippedWeaponId : weaponId;
     const weaponStateArray = ownAbilityBuild(options);
-    const stats = computeWeaponStats(weaponStateArray, Number.isFinite(options.movementSpeedMod) ? options.movementSpeedMod : 1);
+    const stats = {
+      ...computeWeaponStats(weaponStateArray, Number.isFinite(options.movementSpeedMod) ? options.movementSpeedMod : 1),
+      ...options.stats || {}
+    };
     const body = [
       244,
       playerId,
@@ -19875,7 +19878,8 @@ var EvioSim = (() => {
     } else if (weaponId !== SWORD_WEAPON_ID) {
       body.push(135, weaponId, 132, 999, 133, 30, 134, 0);
     }
-    body.push(135, SWORD_WEAPON_ID, 132, 999999, 133, 999999, 134, 0);
+    if (options.noSword) body.push(135, -1, SWORD_WEAPON_ID);
+    else body.push(135, SWORD_WEAPON_ID, 132, 999999, 133, 999999, 134, 0);
     if (Number.isFinite(options.buildChangeTick)) body.push(194, options.buildChangeTick);
     if (typeof options.clan === "string" && options.clan) {
       body.push(235, options.clan);
@@ -21773,6 +21777,7 @@ var EvioSim = (() => {
   var MODES = [
     { id: "deathmatch", label: "Deathmatch" },
     { id: "team_deathmatch", label: "Team Deathmatch" },
+    { id: "infection", label: "Infection" },
     { id: "swords", label: "Swords" },
     { id: "sniper_shotgun", label: "Sniper Shotgun" },
     { id: "survival", label: "Survival" }
@@ -24403,6 +24408,7 @@ var EvioSim = (() => {
         if (!s2 || !s2.accepted) continue;
         if (s2.isBot && !PICKUP_BOT_ENABLED) continue;
         if (s2.isSwordBot && !isItem) continue;
+        if (s2.playerState && s2.playerState.isZombie) continue;
         const p2 = s2.playerState;
         if (!p2 || !p2.position || p2._holdForPlay) continue;
         if (p2.deathStateTimer > 0 || p2.healthPoints <= 0) continue;
@@ -24848,14 +24854,21 @@ var EvioSim = (() => {
     TDM_KILLS_TO_WIN = v2;
   });
   function isTeamMode() {
+    const m2 = get("gameMode");
+    return m2 === "team_deathmatch" || m2 === "infection";
+  }
+  function isTdm() {
     return get("gameMode") === "team_deathmatch";
   }
+  function isInfection() {
+    return get("gameMode") === "infection";
+  }
   function modeKillsToWin() {
-    return isTeamMode() ? TDM_KILLS_TO_WIN : void 0;
+    return isTdm() ? TDM_KILLS_TO_WIN : void 0;
   }
   function modeHasKillRegen() {
     const m2 = get("gameMode");
-    return m2 !== "team_deathmatch" && m2 !== "survival";
+    return m2 !== "team_deathmatch" && m2 !== "survival" && m2 !== "infection";
   }
   function _blankTeamScore() {
     return { kills: 0, deaths: 0, score: 0 };
@@ -24877,12 +24890,20 @@ var EvioSim = (() => {
   function syncTeams(sessions) {
     const live = [...sessions.values()].filter((s2) => s2 && s2.accepted && s2.playerState);
     if (!isTeamMode()) {
-      for (const s2 of live) if (s2._tdmTeam) {
-        s2._tdmTeam = false;
-        setTeam(s2, GAME_MODE === "survival" && !s2.isBot ? 1 : 0);
+      for (const s2 of live) {
+        if (s2._infectionZombie) setInfected(s2, false);
+        if (s2._tdmTeam) {
+          s2._tdmTeam = false;
+          setTeam(s2, GAME_MODE === "survival" && !s2.isBot ? 1 : 0);
+        }
       }
       return;
     }
+    if (isInfection()) {
+      syncInfection(sessions);
+      return;
+    }
+    for (const s2 of live) if (s2._infectionZombie) setInfected(s2, false);
     const count = { 1: 0, 2: 0 };
     for (const s2 of live) if (s2._tdmTeam && (s2.teamId === 1 || s2.teamId === 2)) count[s2.teamId]++;
     for (const s2 of [...live.filter((x2) => !x2.isBot), ...live.filter((x2) => x2.isBot)]) {
@@ -24902,6 +24923,98 @@ var EvioSim = (() => {
       setTeam(b2, 3 - big);
       count[big]--;
       count[3 - big]++;
+    }
+  }
+  var INFECTION_ZOMBIE_SEED = [1, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  function _infectionSend(session, type, data) {
+    if (session && session.ws) safeSend(session.ws, "~4`" + JSON.stringify({ type, data }));
+  }
+  function setInfected(session, zombie) {
+    const p2 = session && session.playerState;
+    if (!p2) return;
+    setTeam(session, zombie ? 2 : 1);
+    session._tdmTeam = true;
+    if (!!p2.isZombie === !!zombie && !!session.isZombie === !!zombie) return;
+    if (session._humanSeed === void 0) session._humanSeed = session.abilitySeed || null;
+    if (session._wasSwordBot === void 0) session._wasSwordBot = !!session.isSwordBot;
+    p2.isZombie = !!zombie;
+    session.isZombie = !!zombie;
+    session._infectionZombie = !!zombie;
+    const seed = zombie ? INFECTION_ZOMBIE_SEED.slice() : session._humanSeed || DEFAULT_ABILITY_BUILD.slice();
+    if (p2._ps && p2._ps.Qz8l93a) {
+      applyWeaponStats(p2._ps.Qz8l93a, seed);
+      p2._ps.weaponStateArray = seed;
+    }
+    session.abilitySeed = zombie ? seed : session._humanSeed;
+    if (zombie) {
+      p2.weaponList = [ZOMBIE_MELEE_WEAPON_ID];
+      p2.equippedWeaponId = ZOMBIE_MELEE_WEAPON_ID;
+      p2._ammoGunId = ZOMBIE_MELEE_WEAPON_ID;
+      p2.pickupAmmo = {};
+      p2._pickupMagAmmo = {};
+      p2.weaponTiers = {};
+    } else {
+      const prim = Number.isFinite(session.weaponId) ? session.weaponId : 4;
+      p2.weaponList = prim === SWORD_WEAPON_ID2 ? [SWORD_WEAPON_ID2] : [prim, SWORD_WEAPON_ID2];
+      p2.equippedWeaponId = prim;
+      p2._ammoGunId = prim;
+      p2.pickupAmmo = {};
+      p2._pickupMagAmmo = {};
+      p2.weaponTiers = {};
+    }
+    p2.gunAmmo = weaponClip(p2._ammoGunId, p2);
+    p2.reloadTicks = 0;
+    p2.weaponSendCount = WEAPON_SEND_REPEAT_TICKS;
+    if (session.isBot) session.isSwordBot = zombie ? true : session._wasSwordBot;
+    session.buildChangeTick = _live.globalTick || 0;
+    session.loadoutDeltaSendCount = 6;
+  }
+  function dealInfection(sessions) {
+    const live = [...sessions.values()].filter((s2) => s2 && s2.accepted && s2.playerState);
+    for (const s2 of live) {
+      s2.playerState._infectOnRespawn = false;
+      setInfected(s2, false);
+    }
+    if (live.length < 2) return;
+    const want = Math.max(1, Math.floor(live.length / 2));
+    const shuffle = (a2) => {
+      for (let i2 = a2.length - 1; i2 > 0; i2--) {
+        const j2 = Math.floor(Math.random() * (i2 + 1));
+        [a2[i2], a2[j2]] = [a2[j2], a2[i2]];
+      }
+      return a2;
+    };
+    const pool = [...shuffle(live.filter((x2) => x2.isBot)), ...shuffle(live.filter((x2) => !x2.isBot))];
+    for (let i2 = 0; i2 < want && i2 < pool.length; i2++) setInfected(pool[i2], true);
+  }
+  function syncInfection(sessions) {
+    const live = [...sessions.values()].filter((s2) => s2 && s2.accepted && s2.playerState);
+    for (const s2 of live) if (!s2._tdmTeam) setInfected(s2, match.gameMode === 0);
+    if (match.gameMode === 0 && live.length >= 2) {
+      const humans = live.filter((s2) => s2.teamId === 1).length;
+      if (humans === 0) match.timer = Math.min(match.timer, 0);
+    }
+  }
+  function infectionKillRewards(attacker, victim) {
+    const sessions = _live.sessions;
+    const aS = sessions && sessions.get(attacker._ownerSid);
+    if (!attacker.isZombie && victim.isZombie) {
+      const guns = Object.keys(attacker.weaponTiers || {}).map(Number).concat((attacker.weaponList || []).filter((w2) => w2 !== SWORD_WEAPON_ID2 && !WEAPON_MELEE[w2])).filter((w2, i2, a2) => a2.indexOf(w2) === i2 && (attacker.weaponTiers && attacker.weaponTiers[w2] || 1) < 4);
+      if ((attacker.armorPoints || 0) < 1 && (!guns.length || Math.random() < 1 / (guns.length + 1))) {
+        attacker.armorPoints = Math.min(1, (attacker.armorPoints || 0) + 1);
+        _infectionSend(aS, "12", { type: "Armor", amount: 100 });
+      } else if (guns.length) {
+        const w2 = guns[Math.floor(Math.random() * guns.length)];
+        if (!attacker.weaponTiers) attacker.weaponTiers = {};
+        attacker.weaponTiers[w2] = Math.max((attacker.weaponTiers[w2] || 1) + 1, 2);
+        _infectionSend(aS, "11", { wpnId: w2, tier: attacker.weaponTiers[w2] });
+      }
+    } else if (attacker.isZombie && !victim.isZombie) {
+      const f2 = 1.1 + Math.random() * 0.05;
+      const st2 = attacker._ps && attacker._ps.Qz8l93a;
+      if (st2 && Number.isFinite(st2.Q8i9f3s)) st2.Q8i9f3s *= f2;
+      _infectionSend(aS, "12", { type: "Sprint Speed", amount: Math.floor(100 * (f2 - 1)) });
+      if (aS) aS.loadoutDeltaSendCount = 6;
     }
   }
   function reshuffleTeams(sessions) {
@@ -27047,7 +27160,8 @@ var EvioSim = (() => {
     if (!(baseDmg > 0)) return;
     const critMult = hit.headshot ? WEAPON_HEADSHOT_MULT[shooter.equippedWeaponId] || HEADSHOT_MULT : 1;
     const shooterSession = sessions.get(shooter._ownerSid);
-    const damage = baseDmg * DMG_GLOBAL_MULT * critMult * LOBBY_DAMAGE_MULT * survivalTierDmgMult(shooter, shooter.equippedWeaponId);
+    const zombieBite = isInfection() && shooter.equippedWeaponId === ZOMBIE_MELEE_WEAPON_ID && !victim.isZombie;
+    const damage = zombieBite ? 1e3 : baseDmg * DMG_GLOBAL_MULT * critMult * LOBBY_DAMAGE_MULT * survivalTierDmgMult(shooter, shooter.equippedWeaponId);
     const victimSession = sessions.get(victim._ownerSid);
     const wdef = (WEAPON_DB && (WEAPON_DB.dataById || WEAPON_DB))[shooter.equippedWeaponId] || {};
     let topKills = 0, alive = 0;
@@ -27828,7 +27942,7 @@ var EvioSim = (() => {
   var SWORD_COVER_MAX = 26;
   var SWORD_COVER_RAYS = 48;
   function _swordTacticsEnabled(session) {
-    return !session.isSurvivalBot;
+    return !session.isSurvivalBot && !session.isZombie;
   }
   function _findCoverPoint(p2, threatEye) {
     const graph = _botNavGraph();
@@ -28309,6 +28423,10 @@ var EvioSim = (() => {
         if (_ownerSession._peerReplayQueue) _ownerSession._peerReplayQueue.length = 0;
       }
       p2._broadcastPos = null;
+      if (p2._infectOnRespawn) {
+        p2._infectOnRespawn = false;
+        if (_ownerSession) setInfected(_ownerSession, true);
+      }
       console.log(`[evio-local] respawned at (${sp2.x.toFixed(1)},${sp2.y.toFixed(1)},${sp2.z.toFixed(1)})`);
     }
   }
@@ -29835,7 +29953,15 @@ var EvioSim = (() => {
         body.push(135, nid, 132, reserve, 133, magazine, 134, playerState.weaponTiers && playerState.weaponTiers[nid] || 0);
       }
     }
-    if (!held) body.push(135, 262, 132, 999999, 133, 999999, 134, 0);
+    if (!held) {
+      const wl2 = Array.isArray(playerState.weaponList) ? playerState.weaponList : [];
+      if (!isInfection() || wl2.includes(262)) body.push(135, 262, 132, 999999, 133, 999999, 134, 0);
+      else body.push(135, -1, 262);
+      if (isInfection()) {
+        if (wl2.includes(ZOMBIE_MELEE_WEAPON_ID)) body.push(135, ZOMBIE_MELEE_WEAPON_ID, 132, 999999, 133, 999999, 134, 0);
+        else body.push(135, -1, ZOMBIE_MELEE_WEAPON_ID);
+      }
+    }
     body.push(
       // 136/137 position + velocity at SIX decimals, not the default four.
       //
@@ -30133,6 +30259,7 @@ var EvioSim = (() => {
       body.push(228, playerState.killStreak | 0, 229, playerState.multiKill | 0);
     }
     if (isTeamMode()) body.push(232, playerState.teamId === 2 ? 2 : playerState.teamId === 1 ? 1 : 0);
+    if (isInfection()) body.push(240, !!playerState.isZombie);
   }
   function buildTickBody(playerId, tick, playerState = createPlayerSimState(), peerSessions = null, delta = null) {
     const header = /* @__PURE__ */ new Map();
@@ -30140,7 +30267,7 @@ var EvioSim = (() => {
     header.set(4, tick);
     header.set(7, playerState && playerState._holdForPlay && PLAYER_STATE_HELD === 0 || match.gameMode === MATCH_STATE_WAITING ? roundTicksForMode() : match.timer);
     header.set(8, ROUNDS_ENABLED ? match.mapGeneration : 1);
-    if (isTeamMode()) header.set(30, TDM_KILLS_TO_WIN);
+    if (isTdm()) header.set(30, TDM_KILLS_TO_WIN);
     header.set(27, (physics_world_default.gameSettings && physics_world_default.gameSettings.Qbb5ka8) != null ? physics_world_default.gameSettings.Qbb5ka8 : DAMAGE_SCALE);
     header.set(26, (physics_world_default.gameSettings && physics_world_default.gameSettings.Qn0kxxb) != null ? physics_world_default.gameSettings.Qn0kxxb : GRAVITY / Math.pow(Math.max(1, Math.round(1e3 / TICK_MS)), 2));
     if (ROUNDS_ENABLED) {
@@ -30404,6 +30531,12 @@ var EvioSim = (() => {
       buildChangeTick: Number.isFinite(session.buildChangeTick) ? session.buildChangeTick : void 0,
       clan: session.clanImgUrl,
       // late-arriving clan insignia (social socket)
+      // An infection zombie: no loadout gun, no sword, and its earned sprint cap (opcode 118).
+      ...playerState.isZombie && isInfection() ? {
+        modeWeapons: [ZOMBIE_MELEE_WEAPON_ID],
+        noSword: true,
+        stats: playerState._ps && playerState._ps.Qz8l93a ? { Q8i9f3s: playerState._ps.Qz8l93a.Q8i9f3s } : void 0
+      } : {},
       // Must match what the tick body is saying this instant. A held player is mid-arrival, and one
       // stray 1 here locks their clone into first person permanently — see the note in the builder.
       playerState: playerState._holdForPlay ? playerState._spectating ? 2 : PLAYER_STATE_HELD : 1
@@ -30807,7 +30940,8 @@ ${match.mapThumbUrl || ""}`;
   function startNewRound(sessions) {
     match.round += 1;
     resetTeamScores();
-    if (isTeamMode()) reshuffleTeams(sessions);
+    if (isInfection()) dealInfection(sessions);
+    else if (isTeamMode()) reshuffleTeams(sessions);
     resetMatchTimer();
     respawnAll(sessions);
     for (const s2 of sessions.values()) if (s2) s2.survivalOut = false;
@@ -31032,6 +31166,12 @@ ${match.mapThumbUrl || ""}`;
       const vt2 = teamScore(victim.teamId);
       if (vt2) vt2.deaths += 1;
     }
+    if (victim && isInfection() && !victim.isZombie) {
+      const vs2 = _live.sessions && _live.sessions.get(victim._ownerSid);
+      if (vs2) setTeam(vs2, 2);
+      else victim.teamId = 2;
+      victim._infectOnRespawn = true;
+    }
     if (!attacker) return;
     if (attacker === victim) {
       victim.score = Math.max((victim.score || 0) - SUICIDE_PENALTY, 0);
@@ -31068,12 +31208,13 @@ ${match.mapThumbUrl || ""}`;
     const sk = STREAK_MEDAL[attacker.killStreak];
     if (sk) add(sk);
     attacker.score = (attacker.score || 0) + gained;
+    if (isInfection() && victim) infectionKillRewards(attacker, victim);
     if (isTeamMode()) {
       const at2 = teamScore(attacker.teamId);
       if (at2) {
         at2.kills += 1;
         at2.score += gained;
-        if (at2.kills >= TDM_KILLS_TO_WIN && match.gameMode === 0) match.timer = Math.min(match.timer, 0);
+        if (isTdm() && at2.kills >= TDM_KILLS_TO_WIN && match.gameMode === 0) match.timer = Math.min(match.timer, 0);
       }
     }
   }
@@ -31177,7 +31318,7 @@ ${match.mapThumbUrl || ""}`;
     key: "gameMode",
     env: "EVIO_GAME_MODE",
     type: "enum",
-    choices: ["deathmatch", "survival", "sniper_shotgun", "swords", "team_deathmatch"],
+    choices: ["deathmatch", "survival", "sniper_shotgun", "swords", "team_deathmatch", "infection"],
     def: "deathmatch",
     category: "Survival",
     label: "Game mode",
@@ -31720,7 +31861,7 @@ ${match.mapThumbUrl || ""}`;
     applySurvivalWaveLoadout(s2, wave);
   }
   function survivalWeaponTier(p2, nid) {
-    if (GAME_MODE !== "survival" || !p2 || !p2.weaponTiers) return 1;
+    if (GAME_MODE !== "survival" && GAME_MODE !== "infection" || !p2 || !p2.weaponTiers) return 1;
     return Math.max(1, p2.weaponTiers[nid] | 0);
   }
   function survivalTierDmgMult(p2, nid) {

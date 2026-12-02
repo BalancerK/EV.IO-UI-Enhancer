@@ -2022,6 +2022,7 @@ function processWeaponPickups(sessions, tick) {
       // weaponList forever doing nothing. Skip a WEAPON point for them — a health/armor item
       // point has no such problem, every bot (melee included) can use one.
       if (s.isSwordBot && !isItem) continue;
+      if (s.playerState && s.playerState.isZombie) continue;   // infection zombies carry only the bite
       const p = s.playerState;
       if (!p || !p.position || p._holdForPlay) continue;
       if (p.deathStateTimer > 0 || p.healthPoints <= 0) continue;
@@ -2671,12 +2672,14 @@ let TDM_KILLS_TO_WIN = S.define({
   category: "Gameplay", label: "Team deathmatch: kills to win",
   desc: "The first team to this many kills wins the round (official 50). The round also ends on the timer.",
 }, (v) => { TDM_KILLS_TO_WIN = v; });
-function isTeamMode() { return S.get("gameMode") === "team_deathmatch"; }
-function modeKillsToWin() { return isTeamMode() ? TDM_KILLS_TO_WIN : undefined; }
+function isTeamMode() { const m = S.get("gameMode"); return m === "team_deathmatch" || m === "infection"; }
+function isTdm() { return S.get("gameMode") === "team_deathmatch"; }
+function isInfection() { return S.get("gameMode") === "infection"; }
+function modeKillsToWin() { return isTdm() ? TDM_KILLS_TO_WIN : undefined; }
 // Kill-triggered regen exists only where the mode defines regenXTicksAfterKill (deathmatch, swords,
 // sniper_shotgun: 20). team_deathmatch and survival leave it undefined, so the client never heals on a
 // kill there and neither may we, or health disagrees after every kill.
-function modeHasKillRegen() { const m = S.get("gameMode"); return m !== "team_deathmatch" && m !== "survival"; }
+function modeHasKillRegen() { const m = S.get("gameMode"); return m !== "team_deathmatch" && m !== "survival" && m !== "infection"; }
 function _blankTeamScore() { return { kills: 0, deaths: 0, score: 0 }; }
 function teamScore(t) {
   if (!match.teamScores) match.teamScores = { 1: _blankTeamScore(), 2: _blankTeamScore() };
@@ -2696,9 +2699,14 @@ function sameTeam(a, b) {
 function syncTeams(sessions) {
   const live = [...sessions.values()].filter((s) => s && s.accepted && s.playerState);
   if (!isTeamMode()) {
-    for (const s of live) if (s._tdmTeam) { s._tdmTeam = false; setTeam(s, GAME_MODE === "survival" && !s.isBot ? 1 : 0); }
+    for (const s of live) {
+      if (s._infectionZombie) setInfected(s, false);   // left infection
+      if (s._tdmTeam) { s._tdmTeam = false; setTeam(s, GAME_MODE === "survival" && !s.isBot ? 1 : 0); }
+    }
     return;
   }
+  if (isInfection()) { syncInfection(sessions); return; }
+  for (const s of live) if (s._infectionZombie) setInfected(s, false);   // came from infection
   const count = { 1: 0, 2: 0 };
   for (const s of live) if (s._tdmTeam && (s.teamId === 1 || s.teamId === 2)) count[s.teamId]++;
   // humans first, so a bot never takes the slot a joining human should balance into
@@ -2714,6 +2722,106 @@ function syncTeams(sessions) {
     setTeam(b, 3 - big); count[big]--; count[3 - big]++;
   }
 }
+// ── Infection ─────────────────────────────────────────────────────────────────────────────────
+// Client gameModes.infection + its shared PlayerState code (bundle 1-7-1), and an official private
+// room recorded with two humans (lagtest/official_mode_probe.js, SECOND=1):
+//   team 1 = humans, team 2 = zombies (isZombie, opcode 240; zombie skin; WPN_ID_ZOMBIE_MELEE 343;
+//   ability build makeZombieAbilityObject = [1,2,1,0,...]). Real players start as humans; bots make
+//   up the zombies, about half the room. A zombie-melee hit is a kill outright (takeDamage forces
+//   the damage to 1). A human who dies switches to team 2 at once and comes back as a zombie.
+//   Kill rewards (getKilled): a human killing a zombie gets +1 armor or a weapon-tier upgrade
+//   (signals '12' Armor / '11' tier); a zombie killing a human gets x1.10-1.15 sprint speed
+//   (signal '12' "Sprint Speed"). No kill regen. The round ends on the timer — or here also when no
+//   human is left — and the client names the winner from the team scores.
+const INFECTION_ZOMBIE_SEED = [1, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+function _infectionSend(session, type, data) {
+  if (session && session.ws) safeSend(session.ws, "~4`" + JSON.stringify({ type, data }));
+}
+// Turn a session into a zombie (true) or back into a human (false): team, flag, weapons, ability
+// build and stats, bot behaviour, and a loadout delta so the client's own copy follows.
+function setInfected(session, zombie) {
+  const p = session && session.playerState;
+  if (!p) return;
+  setTeam(session, zombie ? 2 : 1);
+  session._tdmTeam = true;
+  if (!!p.isZombie === !!zombie && !!session.isZombie === !!zombie) return;
+  if (session._humanSeed === undefined) session._humanSeed = session.abilitySeed || null;
+  if (session._wasSwordBot === undefined) session._wasSwordBot = !!session.isSwordBot;
+  p.isZombie = !!zombie;
+  session.isZombie = !!zombie;
+  session._infectionZombie = !!zombie;   // ONLY infection sets this; survival's zombie bots keep isZombie
+  const seed = zombie ? INFECTION_ZOMBIE_SEED.slice() : (session._humanSeed || DEFAULT_ABILITY_BUILD.slice());
+  if (p._ps && p._ps.Qz8l93a) {
+    applyWeaponStats(p._ps.Qz8l93a, seed);
+    p._ps.weaponStateArray = seed;
+  }
+  session.abilitySeed = zombie ? seed : session._humanSeed;
+  if (zombie) {
+    p.weaponList = [ZOMBIE_MELEE_WEAPON_ID];
+    p.equippedWeaponId = ZOMBIE_MELEE_WEAPON_ID;
+    p._ammoGunId = ZOMBIE_MELEE_WEAPON_ID;
+    p.pickupAmmo = {}; p._pickupMagAmmo = {}; p.weaponTiers = {};
+  } else {
+    const prim = Number.isFinite(session.weaponId) ? session.weaponId : 4;
+    p.weaponList = prim === SWORD_WEAPON_ID ? [SWORD_WEAPON_ID] : [prim, SWORD_WEAPON_ID];
+    p.equippedWeaponId = prim;
+    p._ammoGunId = prim;
+    p.pickupAmmo = {}; p._pickupMagAmmo = {}; p.weaponTiers = {};
+  }
+  p.gunAmmo = weaponClip(p._ammoGunId, p);
+  p.reloadTicks = 0;
+  p.weaponSendCount = WEAPON_SEND_REPEAT_TICKS;
+  if (session.isBot) session.isSwordBot = zombie ? true : session._wasSwordBot;
+  session.buildChangeTick = _live.globalTick || 0;   // 194: the client redraws the ability bar
+  session.loadoutDeltaSendCount = 6;
+}
+// Round start: everyone a human, then about half the room becomes zombies — bots first (as
+// official), a random human only if there are not enough bots.
+function dealInfection(sessions) {
+  const live = [...sessions.values()].filter((s) => s && s.accepted && s.playerState);
+  for (const s of live) { s.playerState._infectOnRespawn = false; setInfected(s, false); }
+  if (live.length < 2) return;
+  const want = Math.max(1, Math.floor(live.length / 2));
+  const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const pool = [...shuffle(live.filter((x) => x.isBot)), ...shuffle(live.filter((x) => !x.isBot))];
+  for (let i = 0; i < want && i < pool.length; i++) setInfected(pool[i], true);
+}
+// Every tick in infection: a newcomer takes a side (a human before play starts, a zombie once the
+// round is under way), and a round with no humans left is over.
+function syncInfection(sessions) {
+  const live = [...sessions.values()].filter((s) => s && s.accepted && s.playerState);
+  for (const s of live) if (!s._tdmTeam) setInfected(s, match.gameMode === 0);
+  if (match.gameMode === 0 && live.length >= 2) {
+    const humans = live.filter((s) => s.teamId === 1).length;
+    if (humans === 0) match.timer = Math.min(match.timer, 0);
+  }
+}
+// Kill rewards, from the official getKilled.
+function infectionKillRewards(attacker, victim) {
+  const sessions = _live.sessions;
+  const aS = sessions && sessions.get(attacker._ownerSid);
+  if (!attacker.isZombie && victim.isZombie) {
+    const guns = Object.keys(attacker.weaponTiers || {}).map(Number)
+      .concat((attacker.weaponList || []).filter((w) => w !== SWORD_WEAPON_ID && !WEAPON_MELEE[w]))
+      .filter((w, i, a) => a.indexOf(w) === i && ((attacker.weaponTiers && attacker.weaponTiers[w]) || 1) < 4);
+    if ((attacker.armorPoints || 0) < 1 && (!guns.length || Math.random() < 1 / (guns.length + 1))) {
+      attacker.armorPoints = Math.min(1, (attacker.armorPoints || 0) + 1);
+      _infectionSend(aS, "12", { type: "Armor", amount: 100 });
+    } else if (guns.length) {
+      const w = guns[Math.floor(Math.random() * guns.length)];
+      if (!attacker.weaponTiers) attacker.weaponTiers = {};
+      attacker.weaponTiers[w] = Math.max(((attacker.weaponTiers[w]) || 1) + 1, 2);
+      _infectionSend(aS, "11", { wpnId: w, tier: attacker.weaponTiers[w] });
+    }
+  } else if (attacker.isZombie && !victim.isZombie) {
+    const f = 1.1 + Math.random() * 0.05;
+    const st = attacker._ps && attacker._ps.Qz8l93a;
+    if (st && Number.isFinite(st.Q8i9f3s)) st.Q8i9f3s *= f;
+    _infectionSend(aS, "12", { type: "Sprint Speed", amount: Math.floor(100 * (f - 1)) });
+    if (aS) aS.loadoutDeltaSendCount = 6;   // the client takes its sprint cap from opcode 118
+  }
+}
+
 // New round: deal everyone out again (official moved a human between teams at a round start too).
 // Humans are spread first so they end up evenly split, then the bots fill the teams to even.
 function reshuffleTeams(sessions) {
@@ -5157,7 +5265,8 @@ function applyHit(shooter, sessions, hit, eye, shotSid) {
   // A survival bot carries its own official multiplier (applied in applyDamage); the deathmatch
   // botDamageMult dial is the non-survival BOT_DAMAGE_MODIFIER and must not stack on top of it.
   // The bot multiplier (official BOT_DAMAGE_MODIFIER) is applied in applyDamage, so it covers grenades too.
-  const damage = baseDmg * DMG_GLOBAL_MULT * critMult * LOBBY_DAMAGE_MULT
+  const zombieBite = isInfection() && shooter.equippedWeaponId === ZOMBIE_MELEE_WEAPON_ID && !victim.isZombie;
+  const damage = zombieBite ? 1000 : baseDmg * DMG_GLOBAL_MULT * critMult * LOBBY_DAMAGE_MULT
     * survivalTierDmgMult(shooter, shooter.equippedWeaponId);
   // Same resolution as botMult above, reused for the botFriendlyFire gate inside applyDamage.
   const victimSession = sessions.get(victim._ownerSid);
@@ -6349,7 +6458,7 @@ const SWORD_SNEAK_STRIKE_DIST = 9;        // close enough: hand over to the comb
 const SWORD_COVER_MIN = 4, SWORD_COVER_MAX = 26, SWORD_COVER_RAYS = 48;
 
 function _swordTacticsEnabled(session) {
-  return !session.isSurvivalBot;
+  return !session.isSurvivalBot && !session.isZombie;   // a horde rushes
 }
 
 // The nearest walkable navmesh point within reach that `threatEye` has no line of sight to.
@@ -6950,6 +7059,8 @@ function respawnPlayerNow(p) {
       // across the map from the death location. updateBroadcastPosition treats a null value as
       // "nothing to ease from yet" and snaps straight to the true (new) position on its next call.
       p._broadcastPos = null;
+      // Infection: a human who died comes back as a zombie.
+      if (p._infectOnRespawn) { p._infectOnRespawn = false; if (_ownerSession) setInfected(_ownerSession, true); }
       console.log(`[evio-local] respawned at (${sp.x.toFixed(1)},${sp.y.toFixed(1)},${sp.z.toFixed(1)})`);
     }
 }
@@ -9034,7 +9145,15 @@ function appendPlayerTickBody(body, playerId, playerState = createPlayerSimState
     // been built (see the post-broadcast sweep).
   }
   // The sword is likewise withheld: it is a weapon slot like any other and would render in hand.
-  if (!held) body.push(135, 262, 132, 999999, 133, 999999, 134, 0);   // sword — infinite ammo
+  if (!held) {
+    const wl = Array.isArray(playerState.weaponList) ? playerState.weaponList : [];
+    if (!isInfection() || wl.includes(262)) body.push(135, 262, 132, 999999, 133, 999999, 134, 0);   // sword — infinite ammo
+    else body.push(135, -1, 262);   // an infection zombie carries no sword
+    if (isInfection()) {
+      if (wl.includes(ZOMBIE_MELEE_WEAPON_ID)) body.push(135, ZOMBIE_MELEE_WEAPON_ID, 132, 999999, 133, 999999, 134, 0);
+      else body.push(135, -1, ZOMBIE_MELEE_WEAPON_ID);   // a human again (new round)
+    }
+  }
   body.push(
       // 136/137 position + velocity at SIX decimals, not the default four.
       //
@@ -9291,6 +9410,8 @@ function appendPlayerTickBody(body, playerId, playerState = createPlayerSimState
   // 232 player.team — every tick in a team mode (teams can be rebalanced mid-round). Last field here,
   // so ascending order holds.
   if (isTeamMode()) body.push(232, playerState.teamId === 2 ? 2 : (playerState.teamId === 1 ? 1 : 0));
+  // 240 isZombie — every tick in infection, where a player turns mid-round (zombie skin + HUD text).
+  if (isInfection()) body.push(240, !!playerState.isZombie);
 }
 
 function buildTickBody(playerId, tick, playerState = createPlayerSimState(), peerSessions = null, delta = null) {
@@ -9333,7 +9454,7 @@ function buildTickBody(playerId, tick, playerState = createPlayerSimState(), pee
   // 8 Qy1p5xf = map GENERATION id. The loader fires whenever this differs from the value the
   // client last loaded, so bumping it at round start reloads the map for everyone.
   header.set(8, ROUNDS_ENABLED ? match.mapGeneration : 1);
-  if (isTeamMode()) header.set(30, TDM_KILLS_TO_WIN);   // roomParams.kills2win
+  if (isTdm()) header.set(30, TDM_KILLS_TO_WIN);   // roomParams.kills2win
   // 26 Qsvkg5s.Qn0kxxb = player GRAVITY, per frame. The client's own sim reads this, so streaming it
   // is what makes the gravity setting real rather than server-only — and with reconciliation on, a
   // server-only change would desync everyone instantly. Sent every tick so a mid-match change and a
@@ -9734,6 +9855,11 @@ function flushLoadoutDelta(session, playerState, body) {
     // 194: the client redraws the ability bar only when lastTickBuildChange changes
     buildChangeTick: Number.isFinite(session.buildChangeTick) ? session.buildChangeTick : undefined,
     clan: session.clanImgUrl,   // late-arriving clan insignia (social socket)
+    // An infection zombie: no loadout gun, no sword, and its earned sprint cap (opcode 118).
+    ...(playerState.isZombie && isInfection() ? {
+      modeWeapons: [ZOMBIE_MELEE_WEAPON_ID], noSword: true,
+      stats: playerState._ps && playerState._ps.Qz8l93a ? { Q8i9f3s: playerState._ps.Qz8l93a.Q8i9f3s } : undefined,
+    } : {}),
     // Must match what the tick body is saying this instant. A held player is mid-arrival, and one
     // stray 1 here locks their clone into first person permanently — see the note in the builder.
     playerState: playerState._holdForPlay ? (playerState._spectating ? 2 : PLAYER_STATE_HELD) : 1,
@@ -10260,7 +10386,8 @@ function resetSessionInputStream(session) {
 function startNewRound(sessions) {
   match.round += 1;
   resetTeamScores();
-  if (isTeamMode()) reshuffleTeams(sessions);
+  if (isInfection()) dealInfection(sessions);
+  else if (isTeamMode()) reshuffleTeams(sessions);
   resetMatchTimer();
   respawnAll(sessions);
   // Survival: clear every session's out-state and reset the wave clock — a new round is a fresh
@@ -10554,6 +10681,12 @@ function creditKill(attacker, victim, opts) {
   const o = opts || {};
   if (victim) victim.deaths = (victim.deaths || 0) + 1;
   if (victim && isTeamMode()) { const vt = teamScore(victim.teamId); if (vt) vt.deaths += 1; }
+  if (victim && isInfection() && !victim.isZombie) {
+    // official takeDamage: `isInfection && team !== 2 -> team = 2` at the moment of death
+    const vs = _live.sessions && _live.sessions.get(victim._ownerSid);
+    if (vs) setTeam(vs, 2); else victim.teamId = 2;
+    victim._infectOnRespawn = true;
+  }
   if (!attacker) return;
   if (attacker === victim) {
     // Suicide: -100, floored at 0 (client: Math.max(score - 100, 0)). No kill credited.
@@ -10610,11 +10743,12 @@ function creditKill(attacker, victim, opts) {
   if (sk) add(sk);
 
   attacker.score = (attacker.score || 0) + gained;
+  if (isInfection() && victim) infectionKillRewards(attacker, victim);
   if (isTeamMode()) {
     const at = teamScore(attacker.teamId);
     if (at) {
       at.kills += 1; at.score += gained;
-      if (at.kills >= TDM_KILLS_TO_WIN && match.gameMode === 0) match.timer = Math.min(match.timer, 0);   // round over
+      if (isTdm() && at.kills >= TDM_KILLS_TO_WIN && match.gameMode === 0) match.timer = Math.min(match.timer, 0);   // round over
     }
   }
 }
@@ -10749,7 +10883,7 @@ let SWORD_BOT_LEVEL = S.define({
 // applyDamage's gameMode branch. Everything below is additive: when gameMode is "deathmatch"
 // (the default), none of this runs and behavior is unchanged from before this section existed.
 let GAME_MODE = S.define({
-  key: "gameMode", env: "EVIO_GAME_MODE", type: "enum", choices: ["deathmatch", "survival", "sniper_shotgun", "swords", "team_deathmatch"], def: "deathmatch",
+  key: "gameMode", env: "EVIO_GAME_MODE", type: "enum", choices: ["deathmatch", "survival", "sniper_shotgun", "swords", "team_deathmatch", "infection"], def: "deathmatch",
   category: "Survival", label: "Game mode",
   desc: "\"deathmatch\" (default, respawn-on-timer, PvP) or \"survival\" (co-op vs. escalating "
       + "bot waves, no respawn, no PvP — see the other Survival settings for the wave curve). "
@@ -11258,7 +11392,7 @@ function survivalBotDeathTick(s, p) {
 // Weapon tiers. The client's own getDmg()/getAoe() multiply by 1.15 / 1.1 per tier above 1 from
 // the tier we stream on opcode 134, so the server has to apply exactly the same factors.
 function survivalWeaponTier(p, nid) {
-  if (GAME_MODE !== "survival" || !p || !p.weaponTiers) return 1;
+  if ((GAME_MODE !== "survival" && GAME_MODE !== "infection") || !p || !p.weaponTiers) return 1;
   return Math.max(1, p.weaponTiers[nid] | 0);
 }
 function survivalTierDmgMult(p, nid) {

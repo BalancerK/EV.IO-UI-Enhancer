@@ -451,6 +451,7 @@
   var MODE_DESC = {
     deathmatch: 'Everyone for themselves. Kill regen on.',
     team_deathmatch: 'Two teams, first to the kill target wins. Teammates cannot hurt each other; bots are dealt out evenly and reshuffled every round.',
+    infection: 'Humans against zombies. A zombie bite kills, and the bitten come back as zombies. Humans win by surviving the timer.',
     swords: 'Swords only, no weapon pickups, deathmatch movement. Bots are sword bots.',
     sniper_shotgun: 'Sniper Rifle and Shotgun with infinite ammo, plus the sword. No weapon pickups.',
     survival: 'Co-op against escalating bot waves. No respawn: the run ends when the whole team is down.'

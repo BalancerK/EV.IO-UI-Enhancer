@@ -34,6 +34,7 @@ const GROUPS = [
 const MODES = [
   { id: 'deathmatch', label: 'Deathmatch' },
   { id: 'team_deathmatch', label: 'Team Deathmatch' },
+  { id: 'infection', label: 'Infection' },
   { id: 'swords', label: 'Swords' },
   { id: 'sniper_shotgun', label: 'Sniper Shotgun' },
   { id: 'survival', label: 'Survival' },

@@ -447,7 +447,10 @@ function buildLoadoutDelta(options = {}) {
   const weaponId = Number.isFinite(options.weaponId) ? options.weaponId : 4;
   const equippedWeaponId = Number.isFinite(options.equippedWeaponId) ? options.equippedWeaponId : weaponId;
   const weaponStateArray = ownAbilityBuild(options);
-  const stats = computeWeaponStats(weaponStateArray, Number.isFinite(options.movementSpeedMod) ? options.movementSpeedMod : 1);
+  // options.stats: live per-player values that the build alone cannot give (an infection zombie's
+  // earned sprint boost) — they win over the computed ones.
+  const stats = { ...computeWeaponStats(weaponStateArray, Number.isFinite(options.movementSpeedMod) ? options.movementSpeedMod : 1),
+    ...(options.stats || {}) };
 
   // 91 must carry the player's ACTUAL state, not a hardcoded 1. This delta is spliced into a normal
   // tick body, so a wrong value here is indistinguishable from the real thing — and because the client
@@ -477,7 +480,10 @@ function buildLoadoutDelta(options = {}) {
   } else if (weaponId !== SWORD_WEAPON_ID) {
     body.push(135, weaponId, 132, 999, 133, 30, 134, 0);   // primary (gun) slot
   }
-  body.push(135, SWORD_WEAPON_ID, 132, 999999, 133, 999999, 134, 0); // sword slot — always carried
+  // sword slot — always carried, except by an infection zombie (noSword), whose only weapon is the
+  // zombie melee: it is removed instead.
+  if (options.noSword) body.push(135, -1, SWORD_WEAPON_ID);
+  else body.push(135, SWORD_WEAPON_ID, 132, 999999, 133, 999999, 134, 0);
   // 194 lastTickBuildChange. The client redraws the ability bar ONLY when this changes (or on its
   // first state), so a build changed mid-match never reached the icons while it stayed -9999999.
   // Official sets it to the tick of the change.
