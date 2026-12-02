@@ -2800,6 +2800,10 @@ function processGrenadeCast(playerState, releasedSet) {
   const ps = playerState._ps;
   if (!ps) return;
   if (playerState._grenadeThrowCd > 0) playerState._grenadeThrowCd--;
+  // A dead or held player throws nothing. A sword bot's Impulse fires when it is badly wounded, so
+  // its release could land on (or be queued past) its death tick and throw from the corpse; the
+  // client never casts while dead either.
+  if (playerState.healthPoints <= 0 || playerState.deathStateTimer > 0 || playerState._holdForPlay) return;
   const arr = ps.weaponStateArray;
   if (!Array.isArray(arr)) return;
   for (const action of Object.keys(GRENADE_ACTIONS)) {
@@ -8953,7 +8957,7 @@ function buildTickBody(playerId, tick, playerState = createPlayerSimState(), pee
   // The full timer is kept, gated on state 0, so a round-based mode can still take the official path.
   // Per-recipient either way, so everyone actually playing sees the true clock.
   header.set(7, (playerState && playerState._holdForPlay && PLAYER_STATE_HELD === 0)
-    ? ROUND_TICKS : match.timer);
+    ? roundTicksForMode() : match.timer);
   // 8 Qy1p5xf = map GENERATION id. The loader fires whenever this differs from the value the
   // client last loaded, so bumping it at round start reloads the map for everyone.
   header.set(8, ROUNDS_ENABLED ? match.mapGeneration : 1);
@@ -9691,8 +9695,24 @@ function advanceMap() {
   return true;
 }
 
+// Survival has no time limit: official FullGameState.create sets ticksLeftInRound to 999999 for
+// survival (and battle royale) instead of the mode's duration, and the HUD shows the elapsed run time
+// and the next wave instead of a countdown. The run ends only when no real player is left standing.
+// Its scoreboard pause is ROUND_COMPLETE_MESSAGE_TICKS_SURVIVAL = 500 (getRoundCompleteTicks), not
+// 400 — the client draws "Next round in" from that constant, so ours must be the same length.
+const SURVIVAL_ROUND_TICKS = 999999;
+const SURVIVAL_INTERMISSION_TICKS = 500;
+// Read through the settings store: the first resetMatchTimer() runs at load, before GAME_MODE's
+// own declaration further down this file.
+function _isSurvivalMode() { return S.get("gameMode") === "survival"; }
+function roundTicksForMode() {
+  return _isSurvivalMode() ? SURVIVAL_ROUND_TICKS : ROUND_TICKS;
+}
+function intermissionTicksForMode() {
+  return _isSurvivalMode() ? SURVIVAL_INTERMISSION_TICKS : INTERMISSION_TICKS;
+}
 function resetMatchTimer() {
-  match.timer = ROUNDS_ENABLED ? ROUND_TICKS : 7200000;   // legacy endless value when rounds are off
+  match.timer = ROUNDS_ENABLED ? roundTicksForMode() : 7200000;   // legacy endless value when rounds are off
   match.gameMode = 0;
 }
 resetMatchTimer();
@@ -9894,8 +9914,9 @@ function startNewRound(sessions) {
     match.reintroTicks = 120;   // re-introduce peers while the new map loads
     console.log(`[evio-local] map CHANGED -> ${currentMapUrl()} (generation ${match.mapGeneration})`);
   }
-  console.log(`[evio-local] ── ROUND ${match.round} START ── ${ROUND_TICKS} ticks `
-    + `(${(ROUND_TICKS / 20).toFixed(0)}s), stats reset for ${sessions.size} player(s)`);
+  console.log(`[evio-local] ── ROUND ${match.round} START ── `
+    + (GAME_MODE === "survival" ? "survival (no time limit)" : `${ROUND_TICKS} ticks (${(ROUND_TICKS / 20).toFixed(0)}s)`)
+    + `, stats reset for ${sessions.size} player(s)`);
 }
 
 // Advance the match clock one tick. Call once per server tick, before building bodies.
@@ -9915,6 +9936,12 @@ function tickMatch(sessions) {
     const anyStanding = real.some((s) => !s.survivalOut
       && s.playerState.deathStateTimer <= 0 && s.playerState.healthPoints > 0);
     if (real.length && !anyStanding) match.timer = Math.min(match.timer, 0);
+    // Everyone left mid-run: with no clock the waves would otherwise escalate forever with nobody
+    // to fight them. End the run (once a wave has actually started) so the next joiner gets a fresh one.
+    if (!real.length && survivalState.currentWave >= 1) match.timer = Math.min(match.timer, 0);
+  } else if (wasPlaying && match.timer > ROUND_TICKS) {
+    // Switched away from survival mid-run: give the round a normal clock instead of 999999.
+    match.timer = ROUND_TICKS;
   }
   if (match.timer <= 0 && wasPlaying) {
     // Round over: switch to the scoreboard phase. The client hides weapons and shows
@@ -9926,7 +9953,7 @@ function tickMatch(sessions) {
       .join(" ");
     console.log(`[evio-local] ── ROUND ${match.round} OVER ── ${board}`);
   }
-  if (match.timer <= -INTERMISSION_TICKS) startNewRound(sessions);
+  if (match.timer <= -intermissionTicksForMode()) startNewRound(sessions);
 
   // ── Peer re-introduction after a map reload ────────────────────────────────────────────────
   // A map reload tears down the client's world, so peers must be re-introduced or they come back
@@ -10218,6 +10245,26 @@ const _live = { sessions: null, startedAt: 0, globalTick: 0, tickStamps: [], dra
 // from a stopped loop, triggers exactly that nested call mid-loop — confirmed live as 3 bots
 // spawned for a target of 2 before this fix, because a fixed "spawn want-have times" bound has
 // no way to notice a nested call already reached the target.
+// The botCount pool: tagged botPool "plain" when spawned (a sword bot in swords mode); an older bot
+// without the tag is a plain gun bot.
+function isPlainPoolBot(b) {
+  if (!b || b.isSurvivalBot) return false;
+  return b.botPool === "plain" || (!b.botPool && !b.isSwordBot);
+}
+function modeUsesSwordBots() {
+  return GAME_MODE === "swords";
+}
+// On a mode change: replace each of this pool's bots of the wrong kind with one of the right kind,
+// one for one — nothing else (a full reconcile would also trim any bot above botCount).
+function swapPlainPoolBotsForMode() {
+  if (!_live.spawnBot || !_live.listBots) return;
+  const wantSword = modeUsesSwordBots();
+  const wrong = _live.listBots().filter((b) => isPlainPoolBot(b) && !!b.isSwordBot !== wantSword);
+  for (const b of wrong) {
+    _live.removeBot(b.playerId);
+    _live.spawnBot({ level: BOT_LEVEL, swordOnly: wantSword, pool: "plain" });
+  }
+}
 function reconcileBotCount() {
   if (!_live.spawnBot) return;
   // Only the plain gun-bot pool — sword bots are a SEPARATE count (reconcileSwordBotCount), each
@@ -10225,8 +10272,12 @@ function reconcileBotCount() {
   // Survival bots (gun or melee) are EXCLUDED here too — they're tickSurvivalWaves' own pool,
   // not this deathmatch one (see spawnBot's isSurvivalBot comment); without this, a survival
   // melee bot's isSwordBot=true would get silently culled by whichever reconciler runs next.
-  const liveBots = () => _live.listBots().filter((b) => !b.isSwordBot && !b.isSurvivalBot);
-  while (liveBots().length < BOT_COUNT) _live.spawnBot({ level: BOT_LEVEL });
+  // In swords mode this pool spawns SWORD bots (sword AI + sword ability set) — a gun bot forced
+  // onto the sword by the mode loadout keeps its plant-and-shoot AI and just stands there. They are
+  // still this pool's bots (botPool "plain": botCount/botLevel), not the swordBotCount pool's.
+  const wantSword = modeUsesSwordBots();
+  const liveBots = () => _live.listBots().filter(isPlainPoolBot);
+  while (liveBots().length < BOT_COUNT) _live.spawnBot({ level: BOT_LEVEL, swordOnly: wantSword, pool: "plain" });
   const excess = liveBots().length - BOT_COUNT;
   if (excess > 0) {
     // Map iteration order is insertion order, so slice(want) is the MOST RECENTLY added bots —
@@ -10240,7 +10291,7 @@ function reconcileBotCount() {
 // OWN difficulty level (SWORD_BOT_LEVEL), independent of the plain gun-bot pool's BOT_LEVEL.
 function reconcileSwordBotCount() {
   if (!_live.spawnBot) return;
-  const liveBots = () => _live.listBots().filter((b) => b.isSwordBot && !b.isSurvivalBot);
+  const liveBots = () => _live.listBots().filter((b) => b.isSwordBot && !b.isSurvivalBot && b.botPool !== "plain");
   while (liveBots().length < SWORD_BOT_COUNT) _live.spawnBot({ level: SWORD_BOT_LEVEL, swordOnly: true });
   const excess = liveBots().length - SWORD_BOT_COUNT;
   if (excess > 0) {
@@ -10274,7 +10325,7 @@ let BOT_LEVEL = S.define({
       + "discipline) — never HP, damage, or movement speed.",
 }, (v) => {
   BOT_LEVEL = v;
-  if (_live.listBots) for (const b of _live.listBots()) if (!b.isSwordBot) b.botLevel = v;
+  if (_live.listBots) for (const b of _live.listBots()) if (isPlainPoolBot(b)) b.botLevel = v;
 });
 
 let SWORD_BOT_LEVEL = S.define({
@@ -10289,7 +10340,7 @@ let SWORD_BOT_LEVEL = S.define({
       + "reacts is.",
 }, (v) => {
   SWORD_BOT_LEVEL = v;
-  if (_live.listBots) for (const b of _live.listBots()) if (b.isSwordBot) b.botLevel = v;
+  if (_live.listBots) for (const b of _live.listBots()) if (b.isSwordBot && !isPlainPoolBot(b)) b.botLevel = v;
 });
 
 // ── Survival game mode ───────────────────────────────────────────────────────────────────────
@@ -10315,7 +10366,11 @@ let GAME_MODE = S.define({
   // still override it afterward via quick admin; this only sets it the moment survival is chosen,
   // same as any other mode "preset" would.
   if (v === "survival") S.set("botDamageMult", 0.2, "survival-mode-default");
+  swapPlainPoolBotsForMode();   // swords mode wants sword bots in the botCount pool, other modes gun bots
 });
+// The first round's clock was set at load, before this setting existed (see _isSurvivalMode); give
+// a server started in survival its endless clock now. Nothing has ticked yet at this point.
+resetMatchTimer();
 
 // Qvkq32h/Qkd51bb below are the REAL numbers from the official bundle's own "survival" gamemode
 // config (confirmed by reading the actual client bundle — a static object keyed by gameModeId,
@@ -12361,6 +12416,8 @@ function startServer() {
       // both reconcilers now exclude isSurvivalBot, so this is safe to set for a survival melee
       // bot too (it needs the sword AI branch exactly like a deathmatch sword bot does).
       isSwordBot: !!(opts.swordOnly || opts.meleeBot),
+      // Which count owns this bot: "plain" = botCount (sword bots in swords mode), else by kind.
+      botPool: opts.pool || null,
       // Owned by tickSurvivalWaves' own pool, separate from the deathmatch botCount/
       // swordBotCount pools reconcileBotCount/reconcileSwordBotCount manage — see that
       // function's own comment for why this doesn't go through the settings layer.

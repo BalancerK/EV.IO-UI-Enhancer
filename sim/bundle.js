@@ -24786,6 +24786,7 @@ var EvioSim = (() => {
     const ps2 = playerState._ps;
     if (!ps2) return;
     if (playerState._grenadeThrowCd > 0) playerState._grenadeThrowCd--;
+    if (playerState.healthPoints <= 0 || playerState.deathStateTimer > 0 || playerState._holdForPlay) return;
     const arr = ps2.weaponStateArray;
     if (!Array.isArray(arr)) return;
     for (const action of Object.keys(GRENADE_ACTIONS)) {
@@ -29615,7 +29616,7 @@ var EvioSim = (() => {
     const header = /* @__PURE__ */ new Map();
     header.set(1, tick);
     header.set(4, tick);
-    header.set(7, playerState && playerState._holdForPlay && PLAYER_STATE_HELD === 0 ? ROUND_TICKS : match.timer);
+    header.set(7, playerState && playerState._holdForPlay && PLAYER_STATE_HELD === 0 ? roundTicksForMode() : match.timer);
     header.set(8, ROUNDS_ENABLED ? match.mapGeneration : 1);
     header.set(27, (physics_world_default.gameSettings && physics_world_default.gameSettings.Qbb5ka8) != null ? physics_world_default.gameSettings.Qbb5ka8 : DAMAGE_SCALE);
     header.set(26, (physics_world_default.gameSettings && physics_world_default.gameSettings.Qn0kxxb) != null ? physics_world_default.gameSettings.Qn0kxxb : GRAVITY / Math.pow(Math.max(1, Math.round(1e3 / TICK_MS)), 2));
@@ -30117,8 +30118,19 @@ ${match.mapThumbUrl || ""}`;
     match.mapThumbUrl = next ? next.thumbUrl : null;
     return true;
   }
+  var SURVIVAL_ROUND_TICKS = 999999;
+  var SURVIVAL_INTERMISSION_TICKS = 500;
+  function _isSurvivalMode() {
+    return get("gameMode") === "survival";
+  }
+  function roundTicksForMode() {
+    return _isSurvivalMode() ? SURVIVAL_ROUND_TICKS : ROUND_TICKS;
+  }
+  function intermissionTicksForMode() {
+    return _isSurvivalMode() ? SURVIVAL_INTERMISSION_TICKS : INTERMISSION_TICKS;
+  }
   function resetMatchTimer() {
-    match.timer = ROUNDS_ENABLED ? ROUND_TICKS : 72e5;
+    match.timer = ROUNDS_ENABLED ? roundTicksForMode() : 72e5;
     match.gameMode = 0;
   }
   resetMatchTimer();
@@ -30281,7 +30293,7 @@ ${match.mapThumbUrl || ""}`;
       match.reintroTicks = 120;
       console.log(`[evio-local] map CHANGED -> ${currentMapUrl()} (generation ${match.mapGeneration})`);
     }
-    console.log(`[evio-local] \u2500\u2500 ROUND ${match.round} START \u2500\u2500 ${ROUND_TICKS} ticks (${(ROUND_TICKS / 20).toFixed(0)}s), stats reset for ${sessions.size} player(s)`);
+    console.log(`[evio-local] \u2500\u2500 ROUND ${match.round} START \u2500\u2500 ` + (GAME_MODE === "survival" ? "survival (no time limit)" : `${ROUND_TICKS} ticks (${(ROUND_TICKS / 20).toFixed(0)}s)`) + `, stats reset for ${sessions.size} player(s)`);
   }
   function tickMatch(sessions) {
     if (!ROUNDS_ENABLED) return;
@@ -30291,13 +30303,16 @@ ${match.mapThumbUrl || ""}`;
       const real = [...sessions.values()].filter((s2) => s2 && s2.accepted && !s2.isBot && s2.playerState);
       const anyStanding = real.some((s2) => !s2.survivalOut && s2.playerState.deathStateTimer <= 0 && s2.playerState.healthPoints > 0);
       if (real.length && !anyStanding) match.timer = Math.min(match.timer, 0);
+      if (!real.length && survivalState.currentWave >= 1) match.timer = Math.min(match.timer, 0);
+    } else if (wasPlaying && match.timer > ROUND_TICKS) {
+      match.timer = ROUND_TICKS;
     }
     if (match.timer <= 0 && wasPlaying) {
       match.gameMode = ROUND_END_GAMEMODE;
       const board = [...sessions.values()].filter((s2) => s2 && s2.accepted && s2.playerState).map((s2) => `${s2.displayName}=${s2.playerState.kills || 0}/${s2.playerState.deaths || 0}`).join(" ");
       console.log(`[evio-local] \u2500\u2500 ROUND ${match.round} OVER \u2500\u2500 ${board}`);
     }
-    if (match.timer <= -INTERMISSION_TICKS) startNewRound(sessions);
+    if (match.timer <= -intermissionTicksForMode()) startNewRound(sessions);
     if (match.reintroTicks > 0) match.reintroTicks -= 1;
     for (const s2 of sessions.values()) {
       if (!s2 || !s2.accepted || !s2._needsPeerReintro) continue;
@@ -30512,10 +30527,27 @@ ${match.mapThumbUrl || ""}`;
     attacker.score = (attacker.score || 0) + gained;
   }
   var _live = { sessions: null, startedAt: 0, globalTick: 0, tickStamps: [], draining: false };
+  function isPlainPoolBot(b2) {
+    if (!b2 || b2.isSurvivalBot) return false;
+    return b2.botPool === "plain" || !b2.botPool && !b2.isSwordBot;
+  }
+  function modeUsesSwordBots() {
+    return GAME_MODE === "swords";
+  }
+  function swapPlainPoolBotsForMode() {
+    if (!_live.spawnBot || !_live.listBots) return;
+    const wantSword = modeUsesSwordBots();
+    const wrong = _live.listBots().filter((b2) => isPlainPoolBot(b2) && !!b2.isSwordBot !== wantSword);
+    for (const b2 of wrong) {
+      _live.removeBot(b2.playerId);
+      _live.spawnBot({ level: BOT_LEVEL, swordOnly: wantSword, pool: "plain" });
+    }
+  }
   function reconcileBotCount() {
     if (!_live.spawnBot) return;
-    const liveBots = () => _live.listBots().filter((b2) => !b2.isSwordBot && !b2.isSurvivalBot);
-    while (liveBots().length < BOT_COUNT) _live.spawnBot({ level: BOT_LEVEL });
+    const wantSword = modeUsesSwordBots();
+    const liveBots = () => _live.listBots().filter(isPlainPoolBot);
+    while (liveBots().length < BOT_COUNT) _live.spawnBot({ level: BOT_LEVEL, swordOnly: wantSword, pool: "plain" });
     const excess = liveBots().length - BOT_COUNT;
     if (excess > 0) {
       for (const b2 of liveBots().slice(BOT_COUNT)) _live.removeBot(b2.playerId);
@@ -30523,7 +30555,7 @@ ${match.mapThumbUrl || ""}`;
   }
   function reconcileSwordBotCount() {
     if (!_live.spawnBot) return;
-    const liveBots = () => _live.listBots().filter((b2) => b2.isSwordBot && !b2.isSurvivalBot);
+    const liveBots = () => _live.listBots().filter((b2) => b2.isSwordBot && !b2.isSurvivalBot && b2.botPool !== "plain");
     while (liveBots().length < SWORD_BOT_COUNT) _live.spawnBot({ level: SWORD_BOT_LEVEL, swordOnly: true });
     const excess = liveBots().length - SWORD_BOT_COUNT;
     if (excess > 0) {
@@ -30571,7 +30603,7 @@ ${match.mapThumbUrl || ""}`;
   }, (v2) => {
     BOT_LEVEL = v2;
     if (_live.listBots) {
-      for (const b2 of _live.listBots()) if (!b2.isSwordBot) b2.botLevel = v2;
+      for (const b2 of _live.listBots()) if (isPlainPoolBot(b2)) b2.botLevel = v2;
     }
   });
   var SWORD_BOT_LEVEL = define({
@@ -30587,7 +30619,7 @@ ${match.mapThumbUrl || ""}`;
   }, (v2) => {
     SWORD_BOT_LEVEL = v2;
     if (_live.listBots) {
-      for (const b2 of _live.listBots()) if (b2.isSwordBot) b2.botLevel = v2;
+      for (const b2 of _live.listBots()) if (b2.isSwordBot && !isPlainPoolBot(b2)) b2.botLevel = v2;
     }
   });
   var GAME_MODE = define({
@@ -30602,7 +30634,9 @@ ${match.mapThumbUrl || ""}`;
   }, (v2) => {
     GAME_MODE = v2;
     if (v2 === "survival") set("botDamageMult", 0.2, "survival-mode-default");
+    swapPlainPoolBotsForMode();
   });
+  resetMatchTimer();
   var SURVIVAL_WAVE_TICKS = define({
     key: "survivalWaveTicks",
     env: "EVIO_SURVIVAL_WAVE_TICKS",
@@ -32204,6 +32238,8 @@ ${match.mapThumbUrl || ""}`;
         // both reconcilers now exclude isSurvivalBot, so this is safe to set for a survival melee
         // bot too (it needs the sword AI branch exactly like a deathmatch sword bot does).
         isSwordBot: !!(opts.swordOnly || opts.meleeBot),
+        // Which count owns this bot: "plain" = botCount (sword bots in swords mode), else by kind.
+        botPool: opts.pool || null,
         // Owned by tickSurvivalWaves' own pool, separate from the deathmatch botCount/
         // swordBotCount pools reconcileBotCount/reconcileSwordBotCount manage — see that
         // function's own comment for why this doesn't go through the settings layer.
