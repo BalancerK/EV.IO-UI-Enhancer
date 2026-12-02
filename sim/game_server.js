@@ -13190,7 +13190,10 @@ function bootServer() {
       const gcObserver = new PerformanceObserver((list) => {
         for (const entry of list.getEntries()) {
           if (entry.duration >= 10) {
-            console.warn(`[evio-gc] kind=${KIND_NAMES[entry.kind] || entry.kind} `
+            // Node 16+ reports the kind in entry.detail; the old top-level entry.kind is gone in
+            // newer Node (it logged "kind=undefined" on Node 26).
+            const kind = (entry.detail && entry.detail.kind) || entry.kind;
+            console.warn(`[evio-gc] kind=${KIND_NAMES[kind] || kind} `
               + `duration=${entry.duration.toFixed(1)}ms at ${new Date().toISOString()}`);
           }
         }

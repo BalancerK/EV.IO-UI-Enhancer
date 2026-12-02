@@ -32777,7 +32777,8 @@ var EvioSim = (() => {
         const gcObserver = new PerformanceObserver((list2) => {
           for (const entry of list2.getEntries()) {
             if (entry.duration >= 10) {
-              console.warn(`[evio-gc] kind=${KIND_NAMES[entry.kind] || entry.kind} duration=${entry.duration.toFixed(1)}ms at ${(/* @__PURE__ */ new Date()).toISOString()}`);
+              const kind = entry.detail && entry.detail.kind || entry.kind;
+              console.warn(`[evio-gc] kind=${KIND_NAMES[kind] || kind} duration=${entry.duration.toFixed(1)}ms at ${(/* @__PURE__ */ new Date()).toISOString()}`);
             }
           }
         });
