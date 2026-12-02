@@ -2132,7 +2132,7 @@ function flushWeaponPickups(body, delta = null) {
     block = kept;
   }
   if (block.length === 0) return;
-  const insertAt = body.lastIndexOf(280);
+  const insertAt = _before280(body);
   if (insertAt >= 0) body.splice(insertAt, 0, ...block);
   else body.push(...block);
 }
@@ -2672,15 +2672,22 @@ let TDM_KILLS_TO_WIN = S.define({
   category: "Gameplay", label: "Team deathmatch: kills to win",
   desc: "The first team to this many kills wins the round (official 50). The round also ends on the timer.",
 }, (v) => { TDM_KILLS_TO_WIN = v; });
-function isTeamMode() { const m = S.get("gameMode"); return m === "team_deathmatch" || m === "infection"; }
+function isTeamMode() { const m = S.get("gameMode"); return m === "team_deathmatch" || m === "infection" || m === "last_team_standing"; }
+function isLts() { return S.get("gameMode") === "last_team_standing"; }
 function isTdm() { return S.get("gameMode") === "team_deathmatch"; }
 function isInfection() { return S.get("gameMode") === "infection"; }
 function modeKillsToWin() { return isTdm() ? TDM_KILLS_TO_WIN : undefined; }
 // Kill-triggered regen exists only where the mode defines regenXTicksAfterKill (deathmatch, swords,
 // sniper_shotgun: 20). team_deathmatch and survival leave it undefined, so the client never heals on a
 // kill there and neither may we, or health disagrees after every kill.
-function modeHasKillRegen() { const m = S.get("gameMode"); return m !== "team_deathmatch" && m !== "survival" && m !== "infection"; }
-function _blankTeamScore() { return { kills: 0, deaths: 0, score: 0 }; }
+function modeHasKillRegen() { const m = S.get("gameMode"); return m !== "team_deathmatch" && m !== "survival" && m !== "infection" && m !== "last_team_standing"; }
+function _blankTeamScore() { return { kills: 0, deaths: 0, score: 0, round_wins: 0 }; }
+// Where to splice extra blocks into a tick body: before 280 — and before a 279 riding just ahead of
+// it, which the decoder reads as part of the same trailer (279 -> 280 -> 281 -> 296...).
+function _before280(body) {
+  const i = body.lastIndexOf(280);
+  return (i >= 2 && body[i - 2] === 279) ? i - 2 : i;
+}
 function teamScore(t) {
   if (!match.teamScores) match.teamScores = { 1: _blankTeamScore(), 2: _blankTeamScore() };
   return match.teamScores[t] || null;
@@ -2722,6 +2729,137 @@ function syncTeams(sessions) {
     setTeam(b, 3 - big); count[big]--; count[3 - big]++;
   }
 }
+// ── Last Team Standing ────────────────────────────────────────────────────────────────────────
+// Client gameModes.last_team_standing (countSubRounds 5, roundTime 60, timeBetweenSubRounds 5,
+// startDelay 5, resurrectionTime 3, noRespawn, useTeamSpawns, onlyTeamSpec) and an official private
+// room recorded tick by tick with two humans:
+//   start  : match state 3, "Game starts in N sec" from gameStartsIn (297) counting 100 -> 0
+//   play   : sub-round N (subRoundCounter 279), 60 s (1200 ticks), gameStartedAt (298) = its tick
+//   death  : no respawn — down until a teammate revives (hold action 37, 3 s) or the next sub-round
+//   end    : a team wiped out -> the other team's round_wins (286) + 1; the clock running out -> no
+//            winner. Either way state 2 for 100 ticks, then everyone respawns for the next one.
+//   game   : after sub-round 5, state 1 (the normal scoreboard), then a new game, teams reshuffled.
+// The client names the game's winner from round_wins.
+let LTS_SUBROUNDS = S.define({
+  key: "ltsSubRounds", env: "EVIO_LTS_SUBROUNDS", type: "int", def: 5, min: 1, max: 15,
+  category: "Gameplay", label: "Last team standing: sub-rounds per game",
+  desc: "Sub-rounds in one game (official 5). The team with the most sub-round wins takes the game.",
+}, (v) => { LTS_SUBROUNDS = v; });
+let LTS_ROUND_TICKS = S.define({
+  key: "ltsRoundTicks", env: "EVIO_LTS_ROUND_TICKS", type: "int", def: 1200, min: 200, max: 12000,
+  category: "Gameplay", label: "Last team standing: sub-round length (ticks)",
+  desc: "How long a sub-round lasts if neither team is wiped out (official 60 s = 1200 ticks). Running out of time wins nothing.",
+}, (v) => { LTS_ROUND_TICKS = v; });
+const LTS_BREAK_TICKS = 100;          // timeBetweenSubRounds 5 s
+const LTS_START_DELAY_TICKS = 100;    // startDelay 5 s
+const LTS_REVIVE_TICKS = 60;          // resurrectionTime 3 s
+const RESURRECTION_RANGE = 3, RESURRECTION_LEASH_RANGE = 5;   // GameConstants
+const REVIVE_ACTION = 37;
+
+function _ltsAlive(s) {
+  const p = s && s.playerState;
+  return !!p && !p._holdForPlay && p.healthPoints > 0 && !(p.deathStateTimer > 0);
+}
+// Everyone back on their feet at their team's spawns for the next sub-round; scores kept.
+function ltsRespawnAll(sessions) {
+  for (const s of sessions.values()) {
+    if (!s || !s.accepted || !s.playerState || s.playerState._holdForPlay) continue;
+    respawnPlayerNow(s.playerState);
+  }
+}
+function ltsStartSubRound(sessions) {
+  match.sub = (match.sub || 0) + 1;
+  match.gameMode = 0;
+  match.timer = LTS_ROUND_TICKS;
+  match.gameStartsIn = 0;
+  match.roundStartTick = _live.globalTick;
+  ltsRespawnAll(sessions);
+  console.log(`[evio-local] LTS sub-round ${match.sub}/${LTS_SUBROUNDS}`);
+}
+function ltsNewGame(sessions) {
+  startNewRound(sessions);           // stats, map rotation, team reshuffle, team scores
+  match.sub = 0;
+  match.gameMode = MATCH_STATE_WAITING;
+  match.gameStartsIn = LTS_START_DELAY_TICKS;
+  match.timer = LTS_ROUND_TICKS;
+}
+function tickLtsMatch(sessions) {
+  if (!Number.isFinite(match.sub)) { match.sub = 0; match.gameMode = MATCH_STATE_WAITING; match.gameStartsIn = LTS_START_DELAY_TICKS; match.timer = LTS_ROUND_TICKS; }
+  if (match.gameMode === MATCH_STATE_WAITING) {          // "Game starts in N sec"
+    match.gameStartsIn = Math.max(0, (match.gameStartsIn || 0) - 1);
+    if (match.gameStartsIn <= 0) ltsStartSubRound(sessions);
+    return;
+  }
+  match.timer -= 1;
+  if (match.gameMode === 0) {
+    const members = { 1: 0, 2: 0 }, alive = { 1: 0, 2: 0 };
+    for (const s of sessions.values()) {
+      if (!s || !s.accepted || !s.playerState || s.playerState._holdForPlay) continue;
+      const t = s.teamId;
+      if (t !== 1 && t !== 2) continue;
+      members[t]++;
+      if (_ltsAlive(s)) alive[t]++;
+    }
+    let over = match.timer <= 0, winner = 0;
+    if (members[1] && members[2]) {
+      if (alive[1] === 0 && alive[2] > 0) { over = true; winner = 2; }
+      else if (alive[2] === 0 && alive[1] > 0) { over = true; winner = 1; }
+      else if (alive[1] === 0 && alive[2] === 0) over = true;
+    }
+    if (over) {
+      if (winner) teamScore(winner).round_wins = (teamScore(winner).round_wins || 0) + 1;
+      match.gameMode = match.sub >= LTS_SUBROUNDS ? ROUND_END_GAMEMODE : 2;
+      match.timer = 0;
+      console.log(`[evio-local] LTS sub-round ${match.sub} over: ${winner ? 'team ' + winner + ' wins' : 'no winner'} `
+        + `(rounds ${teamScore(1).round_wins || 0}-${teamScore(2).round_wins || 0})`);
+    }
+    return;
+  }
+  if (match.gameMode === 2 && match.timer <= -LTS_BREAK_TICKS) { ltsStartSubRound(sessions); return; }
+  if (match.gameMode !== 2 && match.timer <= -INTERMISSION_TICKS) ltsNewGame(sessions);
+}
+
+// Official revive (PlayerState code): hold action 37 near a downed TEAMMATE (within 3 u to start,
+// 5 u to keep going) for resurrectionTime; they stand back up where they fell with full health, and
+// the reviver gets +0.25 health and a revive on the scoreboard. Progress rides on the same fields
+// survival's revive uses (reviveTargetId / reviveHoldTicks).
+function tickLtsRevives(sessions) {
+  for (const s of sessions.values()) {
+    const p = s && s.accepted && s.playerState;
+    if (!p) continue;
+    const held = p.heldActions && (typeof p.heldActions.has === 'function' ? p.heldActions.has(REVIVE_ACTION) : [...p.heldActions].map(Number).includes(REVIVE_ACTION));
+    if (!_ltsAlive(s) || !held || match.gameMode !== 0) { p.reviveTargetId = -1; p.reviveHoldTicks = 0; continue; }
+    let target = null;
+    if (p.reviveTargetId !== -1 && p.reviveTargetId !== undefined) {
+      const cur = sessions.get(p.reviveTargetId);
+      if (cur && cur.playerState && !_ltsAlive(cur) && cur.teamId === s.teamId
+          && _distance(p.position, cur.playerState.position) <= RESURRECTION_LEASH_RANGE) target = cur;
+    }
+    if (!target) {
+      let best = null, bestD = RESURRECTION_RANGE;
+      for (const o of sessions.values()) {
+        if (!o || o === s || !o.accepted || !o.playerState || o.teamId !== s.teamId || _ltsAlive(o)) continue;
+        if (o.playerState._holdForPlay) continue;
+        const d = _distance(p.position, o.playerState.position);
+        if (d < bestD) { bestD = d; best = o; }
+      }
+      if (best) { target = best; p.reviveTargetId = best.playerId; p.reviveHoldTicks = 0; }
+    }
+    if (!target) { p.reviveTargetId = -1; p.reviveHoldTicks = 0; continue; }
+    p.reviveHoldTicks = (p.reviveHoldTicks || 0) + 1;
+    if (p.reviveHoldTicks < LTS_REVIVE_TICKS) continue;
+    const tp = target.playerState;
+    const at = { x: tp.position.x, y: tp.position.y, z: tp.position.z };
+    respawnPlayerNow(tp);
+    tp.position.x = at.x; tp.position.y = at.y; tp.position.z = at.z;
+    if (tp._ps && tp._ps.Qdsukt4) { tp._ps.Qdsukt4.x = at.x; tp._ps.Qdsukt4.y = at.y; tp._ps.Qdsukt4.z = at.z; }
+    p.revives = (p.revives || 0) + 1;
+    p.healthPoints = Math.min(1, p.healthPoints + 0.25);
+    p.reviveTargetId = -1; p.reviveHoldTicks = 0;
+    console.log(`[evio-local] LTS: ${s.displayName || s.playerId} revived ${target.displayName || target.playerId}`);
+  }
+}
+
 // ── Infection ─────────────────────────────────────────────────────────────────────────────────
 // Client gameModes.infection + its shared PlayerState code (bundle 1-7-1), and an official private
 // room recorded with two humans (lagtest/official_mode_probe.js, SECOND=1):
@@ -4153,7 +4291,7 @@ function buildActiveEntityBlock() {
 function flushActiveEntities(body) {
   const block = buildActiveEntityBlock();
   if (block.length === 0) return;
-  const insertAt = body.lastIndexOf(280);
+  const insertAt = _before280(body);
   if (insertAt >= 0) body.splice(insertAt, 0, ...block);
   else body.push(...block);
 }
@@ -6853,6 +6991,8 @@ function processDeathRespawn(sessions) {
       if (p.deathStateTimer > SURVIVAL_BLEEDOUT_TICKS) s.survivalOut = true;
     } else if (GAME_MODE === "survival" && s.isSurvivalBot) {
       survivalBotDeathTick(s, p);
+    } else if (isLts()) {
+      // no respawn: down until a teammate revives them or the next sub-round starts
     } else if (p.deathStateTimer > RESPAWN_TICKS) {
       respawnPlayerNow(p);
     }
@@ -6866,6 +7006,7 @@ function processDeathRespawn(sessions) {
 // reward. Simplified in one place from the confirmed mechanic — see SURVIVAL_RESURRECTION_TICKS'
 // own comment on why this is proximity-only rather than gated on a held interact key.
 function tickSurvivalRevives(sessions) {
+  if (isLts()) { tickLtsRevives(sessions); return; }
   const survival = GAME_MODE === "survival";
   for (const s of sessions.values()) {
     if (!s || !s.accepted || s.isBot) continue;
@@ -6967,7 +7108,12 @@ function _distance(a, b) {
 // or on another team. Teammates do not count, so in a team mode you spawn away from the other team,
 // not away from your own. With nobody to avoid it is the first spawn, as official.
 function pickSpawnFor(p, sessions) {
-  const spawns = activeSpawnPoints();
+  let spawns = activeSpawnPoints();
+  // useTeamSpawns (last team standing): the team's own pads when the map has any.
+  if (isLts() && p && (p.teamId === 1 || p.teamId === 2) && Array.isArray(bpw.spawnPoints)) {
+    const own = bpw.spawnPoints.filter((q) => q && (p.teamId === 1 ? q.team1 : q.team2));
+    if (own.length) spawns = own;
+  }
   if (!spawns || !spawns.length) return null;
   const myTeam = p && (p.teamId === 1 || p.teamId === 2) ? p.teamId : 0;
   const enemies = [];
@@ -9586,14 +9732,18 @@ function buildTickBody(playerId, tick, playerState = createPlayerSimState(), pee
   };
   // 280 goes last — after all 244 entity blocks, matching buildFirstSpawnBody.
   // (Always sent: every flusher inserts its blocks before the LAST 280, so it must be present.)
+  // 279 subRoundCounter — right before 280 (see _before280: inserts keep it attached).
+  if (isLts()) body.push(279, match.sub | 0);
   body.push(280, ROUNDS_ENABLED ? match.gameMode : GAME_PHASE);
   // 296 teamScores: right after 280/281, before 297/298 (the decoder loops `while (296 === a[i])`).
   if (isTeamMode()) {
     for (const t of [1, 2]) {
       const ts = teamScore(t);
-      body.push(296, t, 283, ts.kills | 0, 284, ts.deaths | 0, 285, Math.round(ts.score) | 0);
+      body.push(296, t, 283, ts.kills | 0, 284, ts.deaths | 0, 285, Math.round(ts.score) | 0, 286, ts.round_wins | 0);
     }
   }
+  // 297 gameStartsIn: last team standing's "Game starts in N sec" (0 once play is under way).
+  if (isLts()) body.push(297, match.gameMode === MATCH_STATE_WAITING ? (match.gameStartsIn | 0) : 0);
   // 298 Qpa5f8z — the tick the current round started. 298 > 280 numerically so it rides here, in
   // the post-entity-loop ascending trailer, not the pre-loop header. Survival's own HUD ("Wave
   // {N} spawns in {time}", "{N} bots alive") computes elapsed round time from this entirely
@@ -9616,7 +9766,7 @@ function buildTickBody(playerId, tick, playerState = createPlayerSimState(), pee
 
 function extractPlayerSpawnDelta(body) {
   const start = body.indexOf(244);
-  const end = body.lastIndexOf(280);
+  const end = _before280(body);
   if (start < 0) return [];
   return body.slice(start, end > start ? end : body.length);
 }
@@ -9671,7 +9821,7 @@ function buildPeerBootstrapDelta(peer) {
 
 function appendPeerBootstraps(body, sessions, localPlayerId) {
   if (!sessions || typeof sessions.values !== "function") return;
-  const insertAt = body.lastIndexOf(280);
+  const insertAt = _before280(body);
   const peerDeltas = [];
   for (const peer of sessions.values()) {
     // Same rule in the other direction: do not introduce a peer who has not joined yet, or the
@@ -9756,7 +9906,7 @@ function flushPendingPeerBootstraps(session, body) {
   const insertAt = body.indexOf(244);
   if (insertAt >= 0) body.splice(insertAt, 0, ...session.pendingPeerBootstraps);
   else {
-    const before280 = body.lastIndexOf(280);
+    const before280 = _before280(body);
     if (before280 >= 0) body.splice(before280, 0, ...session.pendingPeerBootstraps);
     else body.push(...session.pendingPeerBootstraps);
   }
@@ -9785,7 +9935,7 @@ function flushPendingPeerRemovals(session, body) {
     if (ticksLeft <= 1) rem.delete(playerId);
     else rem.set(playerId, ticksLeft - 1);
   }
-  const insertAt = body.lastIndexOf(280);
+  const insertAt = _before280(body);
   if (insertAt >= 0) body.splice(insertAt, 0, ...ops);
   else body.push(...ops);
 }
@@ -9864,7 +10014,7 @@ function flushLoadoutDelta(session, playerState, body) {
     // stray 1 here locks their clone into first person permanently — see the note in the builder.
     playerState: playerState._holdForPlay ? (playerState._spectating ? 2 : PLAYER_STATE_HELD) : 1,
   });
-  const insertAt = body.lastIndexOf(280);
+  const insertAt = _before280(body);
   if (insertAt >= 0) body.splice(insertAt, 0, ...delta);
   else body.push(...delta);
   session.loadoutDeltaSendCount -= 1;
@@ -10431,6 +10581,8 @@ function startNewRound(sessions) {
 // Advance the match clock one tick. Call once per server tick, before building bodies.
 function tickMatch(sessions) {
   if (!ROUNDS_ENABLED) return;
+  if (isLts()) { tickLtsMatch(sessions); _tickPeerReintro(sessions); return; }
+  if (Number.isFinite(match.sub) && match.sub !== 0) match.sub = 0;   // left last team standing
   const wasPlaying = match.gameMode === 0;
   match.timer -= 1;
   // Survival: the round ends the INSTANT no real player is still standing — not when the
@@ -10472,6 +10624,9 @@ function tickMatch(sessions) {
     }
   }
 
+  _tickPeerReintro(sessions);
+}
+function _tickPeerReintro(sessions) {
   // ── Peer re-introduction after a map reload ────────────────────────────────────────────────
   // A map reload tears down the client's world, so peers must be re-introduced or they come back
   // as bare objects with no name/weapon/skin (the invisible-peer bug). This used to SPRAY the
@@ -10883,7 +11038,7 @@ let SWORD_BOT_LEVEL = S.define({
 // applyDamage's gameMode branch. Everything below is additive: when gameMode is "deathmatch"
 // (the default), none of this runs and behavior is unchanged from before this section existed.
 let GAME_MODE = S.define({
-  key: "gameMode", env: "EVIO_GAME_MODE", type: "enum", choices: ["deathmatch", "survival", "sniper_shotgun", "swords", "team_deathmatch", "infection"], def: "deathmatch",
+  key: "gameMode", env: "EVIO_GAME_MODE", type: "enum", choices: ["deathmatch", "survival", "sniper_shotgun", "swords", "team_deathmatch", "infection", "last_team_standing"], def: "deathmatch",
   category: "Survival", label: "Game mode",
   desc: "\"deathmatch\" (default, respawn-on-timer, PvP) or \"survival\" (co-op vs. escalating "
       + "bot waves, no respawn, no PvP — see the other Survival settings for the wave curve). "
@@ -10899,6 +11054,7 @@ let GAME_MODE = S.define({
   // same as any other mode "preset" would.
   if (v === "survival") S.set("botDamageMult", 0.2, "survival-mode-default");
   swapPlainPoolBotsForMode();   // swords mode wants sword bots in the botCount pool, other modes gun bots
+  if (v === "last_team_standing" && typeof match !== "undefined") match.sub = NaN;   // tickLtsMatch starts a game
 });
 // The first round's clock was set at load, before this setting existed (see _isSurvivalMode); give
 // a server started in survival its endless clock now. Nothing has ticked yet at this point.

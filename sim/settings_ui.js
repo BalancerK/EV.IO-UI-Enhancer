@@ -35,6 +35,7 @@ const MODES = [
   { id: 'deathmatch', label: 'Deathmatch' },
   { id: 'team_deathmatch', label: 'Team Deathmatch' },
   { id: 'infection', label: 'Infection' },
+  { id: 'last_team_standing', label: 'Last Team Standing' },
   { id: 'swords', label: 'Swords' },
   { id: 'sniper_shotgun', label: 'Sniper Shotgun' },
   { id: 'survival', label: 'Survival' },
@@ -52,6 +53,7 @@ const META = {
 
   // ── Team deathmatch ────────────────────────────────────────────────────────────────────────
   tdmKillsToWin: ['match', B, ['team_deathmatch']],
+  ltsSubRounds: ['match', B, ['last_team_standing']], ltsRoundTicks: ['match', B, ['last_team_standing']],
 
   // ── Survival internals (the rest of the Survival category is basic, see survivalKey) ──────
   survivalBotRemovalGraceTicks: ['match', A, ['survival']],
