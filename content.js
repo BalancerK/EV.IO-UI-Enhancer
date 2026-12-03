@@ -144,7 +144,7 @@ window.addEventListener('load', () => {
         survival: 'Survival',
         survival_earn: 'Survival (Earn)',
         infection: 'Infection',
-        last_man_standing: 'Last Man Standing',
+        last_man_standing: 'Battle Royale',
         sniper_shotgun: 'Sniper Shotgun',
         deathmatch_fractal_earn: 'Deathmatch (Fractal)',
         social: 'Social',

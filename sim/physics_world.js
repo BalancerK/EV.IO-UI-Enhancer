@@ -243,7 +243,10 @@ function parseEvmap(r) {
   if(flags&16){const ac=r.readU16(); for(let i=0;i<ac;i++) cameraPaths.push(readCameraPath(r));}
   let navmesh=[];
   if(flags2&1) {const nc=r.readU16(); for(let i=0;i<nc;i++) navmesh.push(readNavmeshNode(r));}
-  if(flags2&2) r.readVec4();
+  // battleRoyaleCircle (featuresExt&2): the zone's starting circle, x,z centre and w radius. Without it the
+  // client builds one from the spawn bounds (FullGameState.create).
+  let brCircle=null;
+  if(flags2&2) brCircle=r.readVec4();
   let objectivePoints=[];   // CTF flag stands
   let bombSites=[];         // search-and-destroy plant sites
   if(flags2&32){const pc=r.readU16(); for(let i=0;i<pc;i++) objectivePoints.push(readObjectivePoint(r));}
@@ -251,7 +254,7 @@ function parseEvmap(r) {
   if(flags2&4) {const dc=r.readU16(); for(let i=0;i<dc;i++) teleporters.push(readTeleporter(r));}
   if(flags2&128){const ac=r.readU16(); for(let i=0;i<ac;i++) bombSites.push(readBombSite(r));}
   if(flags2&8) r.readF32();
-  return { meshes, sceneRoot, spawns, teleporters, objectivePoints, bombSites, navmesh, cameraPaths,
+  return { brCircle, meshes, sceneRoot, spawns, teleporters, objectivePoints, bombSites, navmesh, cameraPaths,
             pickupPoints };
 }
 
@@ -334,7 +337,7 @@ function buildWorldFromEvmapBuffer(buf, label) {
   // Grid resolution MUST match the client's collision world (bundle Qa14w14 = 100).
   const world = phys.buildPhysicsWorld(geom, 100);
   return { world, spawns: geo.spawns, teleporters: geo.teleporters, navmesh: geo.navmesh,
-           pickupPoints: geo.pickupPoints, objectivePoints: geo.objectivePoints || [], bombSites: geo.bombSites || [],
+           pickupPoints: geo.pickupPoints, objectivePoints: geo.objectivePoints || [], bombSites: geo.bombSites || [], brCircle: geo.brCircle || null,
            vertices: geo.vertices, indices: geo.indices, groupIds: geo.groupIds };
 }
 
@@ -410,6 +413,7 @@ function _geometryFromEvmap(evmap, label) {
   // Objective points and bomb sites get the SAME x mirror as every other world point (:47093/:47102).
   const objectivePoints=(evmap.objectivePoints||[]).map(p=>({ flag:p.flag, x:-p.x, y:p.y, z:p.z }));
   const bombSites=(evmap.bombSites||[]).map(p=>({ x:-p.x, y:p.y, z:p.z, radius:p.radius }));
+  const brCircle=evmap.brCircle ? { x:-evmap.brCircle.x, z:evmap.brCircle.z, r:evmap.brCircle.w } : null;   // client: x*=-1
   // Weapon pickup spawn points — same x mirror as every other world point. `extra` is the rich
   // form's still-undecoded Qwqxl3q field (see readPickupPointRich); carried through unused.
   const pickupPoints=(evmap.pickupPoints||[]).map(p=>({
@@ -424,7 +428,7 @@ function _geometryFromEvmap(evmap, label) {
       if (o && !o.links.includes(i)) o.links.push(i);
     }
   }
-  return { vertices, indices, groupIds, spawns, teleporters, objectivePoints, bombSites, navmesh,
+  return { vertices, indices, groupIds, spawns, teleporters, objectivePoints, bombSites, brCircle, navmesh,
            pickupPoints, cameraPaths: evmap.cameraPaths || [] };
 }
 
@@ -498,6 +502,7 @@ let _world = null;
 let _gameSettings = null;
 let _spawnPoints = null;
 let _teleporters = [];
+let _brCircle = null;        // battle royale starting zone { x, z, r }, or null
 let _bombSites = [];         // S&D bomb plant sites { x, y, z, radius }
 let _objectivePoints = [];   // CTF flag stands { flag, x, y, z } (team 1 = [0], team 2 = [1])
 let _pickupPoints = [];  // weapon pickup spawn points: { x, y, z, extra }, see readPickupPointRich
@@ -564,7 +569,7 @@ _init();
 // through the `world` getter (including the per-tick capsule sync), so the swap is picked up on the
 // very next tick with no re-registration needed. The caller is responsible for respawning players
 // onto the new map's spawns — their old coordinates mean nothing in the new geometry.
-function setActiveWorld({ world, spawns, teleporters, navmesh, pickupPoints, objectivePoints, bombSites, vertices, indices, groupIds, name }) {
+function setActiveWorld({ world, spawns, teleporters, navmesh, pickupPoints, objectivePoints, bombSites, brCircle, vertices, indices, groupIds, name }) {
   if (!world) throw new Error('setActiveWorld: no world');
   _world = world;
   if (Array.isArray(spawns) && spawns.length) _spawnPoints = spawns;
@@ -579,6 +584,7 @@ function setActiveWorld({ world, spawns, teleporters, navmesh, pickupPoints, obj
   _pickupPoints = Array.isArray(pickupPoints) ? pickupPoints : [];
   _objectivePoints = Array.isArray(objectivePoints) ? objectivePoints : [];   // never the old map's
   _bombSites = Array.isArray(bombSites) ? bombSites : [];
+  _brCircle = brCircle || null;
   if (vertices) _vertices = vertices;
   if (indices) _indices = indices;
   if (groupIds) _groupIds = groupIds;
@@ -603,6 +609,7 @@ export default {
   get pickupPoints() { return _pickupPoints; },
   get objectivePoints() { return _objectivePoints; },
   get bombSites() { return _bombSites; },
+  get brCircle() { return _brCircle; },
   get navmesh()      { return _navmesh; },
   // Raw geometry — use to build an independent physics world (e.g. headless client)
   // so capsule state does not interfere with the server's shared bpw.world.

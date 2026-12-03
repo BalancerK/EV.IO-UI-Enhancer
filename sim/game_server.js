@@ -103,7 +103,11 @@ function _syncPhysWorldCapsules(localPlayerId) {
   for (const [, ps] of _physWorldPlayers) {
     allStates[ps.Q7q6byi] = ps;
   }
-  const gs = { Qa7phk3: allStates, Qbu40n9: 1 };
+  const gs = { Qa7phk3: allStates, Qbu40n9: (isBr() && match.gameMode === BR_STATE_SHIP) ? BR_STATE_SHIP : 1 };
+  // ColliderPool.someoneInShip (static): the client drops the drop ship's colliders (group 8) once
+  // nobody is up there any more. Every other mode keeps it true, as the client does.
+  const C = bpw.world.constructor;
+  if (C) C.Qknp5c4 = !(isBr() && match.br && match.br.shipGone);
   bpw.world.Qcw4fab([gs, gs], 0, localPlayerId || null);
 }
 
@@ -1811,12 +1815,37 @@ let PICKUP_RADIUS = S.define({
 }, (v) => { PICKUP_RADIUS = v; });
 
 function _randomPickupWeapon() {
-  return PICKUP_WEAPON_IDS[Math.floor(Math.random() * PICKUP_WEAPON_IDS.length)];
+  const pool = isBr() ? BR_PICKUP_WEAPON_IDS : PICKUP_WEAPON_IDS;
+  return pool[Math.floor(Math.random() * pool.length)];
 }
+// Battle royale loot: every gun, primaries included (players spawn with the sword only), minus the
+// mode's disabledWpnId (129). Tiers per spawn: wpnTier1..4SpawnWeight .6/.2/.15/.05.
+const BR_PICKUP_WEAPON_IDS = [4, 5, 9, 336, 701, 6, 7, 8, 281, 282, 283];
+const BR_TIER_WEIGHTS = [0.6, 0.2, 0.15, 0.05];
+const BR_MAX_WEAPON_TIER = 8;
+const BR_BASE_DAMAGE_MULTI = 0.7;   // BRweaponTierAttributes.baseDamageMulti (unless the weapon has brDmg)
+const WEAPON_BR_DMG = _weaponDataMap("brDmg");
+// The client's getDmg in battle royale: dmg * .7, or the weapon's own brDmg.
+function brDamageMult(nid) {
+  if (!isBr()) return 1;
+  const d = WEAPON_DMG[nid], b = WEAPON_BR_DMG[nid];
+  if (Number.isFinite(b) && d > 0) return b / d;
+  return BR_BASE_DAMAGE_MULTI;
+}
+let BR_ITEM_CHANCE = S.define({
+  key: "brItemChance", env: "EVIO_BR_ITEM_CHANCE", type: "number", def: 0.25, min: 0, max: 1, step: 0.05,
+  category: "Gameplay", label: "Battle royale: item chance per loot spot",
+  desc: "Odds a loot spot holds a Health Kit or Armor instead of a gun (enableItems). The official odds are not in the client.",
+}, (v) => { BR_ITEM_CHANCE = v; });
 // Survival only — see SURVIVAL_TIER_WEIGHTS/SURVIVAL_TIER_GLOW_INDEX's own comment. Deathmatch
 // always gets tier 1 (glow index 0, the plain white default), matching current/original behavior
 // exactly — this function is a no-op outside survival.
 function _rollPickupTier() {
+  if (isBr()) {
+    let r = Math.random();
+    for (let i = 0; i < BR_TIER_WEIGHTS.length; i++) { if (r < BR_TIER_WEIGHTS[i]) return i + 1; r -= BR_TIER_WEIGHTS[i]; }
+    return 1;
+  }
   return GAME_MODE === "survival" ? pickWeightedTier() : 1;
 }
 // Parallel to bpw.pickupPoints: { weaponTypeId, tier, availableAtTick }. weaponTypeId is ALWAYS a
@@ -1949,13 +1978,13 @@ function _grantPickupWeapon(p, nid, isBot, tier, session) {
     * (GAME_MODE === "survival" ? SURVIVAL_OFFICIAL.pickupAmmoMultiplier : 1);
   const alreadyCarried = Object.prototype.hasOwnProperty.call(p.pickupAmmo, nid);
   p.pickupAmmo[nid] = (alreadyCarried ? p.pickupAmmo[nid] : 0) + grant;
-  if (GAME_MODE === "survival") {
+  if (GAME_MODE === "survival" || isBr()) {
     // weaponTiersAddUp (official default true): grabbing a weapon you already carry ADDS the
     // pickup's tier to it, up to maxWeaponTier. The '~4' type '11' signal is what makes the HUD
     // say "<weapon> upgraded to level N".
     if (!p.weaponTiers) p.weaponTiers = {};
     const prev = alreadyCarried ? (p.weaponTiers[nid] || 1) : 0;
-    const next = Math.min(SURVIVAL_OFFICIAL.maxWeaponTier, prev + Math.max(1, tier | 0));
+    const next = Math.min(isBr() ? BR_MAX_WEAPON_TIER : SURVIVAL_OFFICIAL.maxWeaponTier, prev + Math.max(1, tier | 0));
     p.weaponTiers[nid] = next;
     if (session && session.ws && prev > 0 && next > prev) {
       safeSend(session.ws, "~4`" + JSON.stringify({ type: "11", data: { wpnId: nid, tier: next } }));
@@ -1985,7 +2014,8 @@ function _grantPickupWeapon(p, nid, isBot, tier, session) {
     // no direct-select — bots just fire whatever's currently equipped), so without SOME equip
     // path they would grab every pickup on the map and never fire a single one, making
     // botWeaponPickupsEnabled a dead setting. Keep the original immediate-equip for them only.
-    if (isBot) {
+    // Battle royale starts everyone on the sword: the first gun picked up goes straight to hand.
+    if (isBot || (isBr() && p.equippedWeaponId === SWORD_WEAPON_ID)) {
       p.backupWeaponId = p.equippedWeaponId;
       p.equippedWeaponId = nid;
       p._ammoGunId = nid;
@@ -2040,7 +2070,8 @@ function processWeaponPickups(sessions, tick) {
       st.weaponTypeId = _randomPickupWeapon();   // pre-roll the NEXT weapon this point will offer
       st.tier = _rollPickupTier();               // and its glow tier — see buildWeaponPickupBlock
       st.itemIndex = _rollPickupItem();          // and whether it's an item instead, next time
-      st.availableAtTick = tick + PICKUP_RESPAWN_TICKS;
+      // battle royale: noWeaponRespawn — a looted spot stays empty for the rest of the game
+      st.availableAtTick = isBr() ? PICKUP_HIDE_SENTINEL : tick + PICKUP_RESPAWN_TICKS;
       break;   // point is now empty; no one else can take it this tick
     }
   }
@@ -2649,6 +2680,9 @@ const MODE_LOADOUTS = {
   // know it). The client takes its speed from our wire fields (118/121), so leaving the modifier out
   // here is all it takes. Put `movementSpeedMod: 1.5` back for the official feel.
   swords: { weapons: [], disableAllWeaponSpawns: true },
+  // battle royale: playersSpawnWithNoGun — the sword only at the start of each game; everything
+  // else is looted, so the set is NOT re-imposed every tick (startOnly).
+  last_man_standing: { weapons: [], startOnly: true },
 };
 // The mode's movementSpeedMod (1 = none). Feeds computeWeaponStats, which scales the walk speed
 // (Q6o3kdb) and sprint cap (Q8i9f3s) exactly like the client's PlayerAttributes.create.
@@ -2684,7 +2718,7 @@ function modeKillsToWin() { return isTdm() ? TDM_KILLS_TO_WIN : undefined; }
 // Kill-triggered regen exists only where the mode defines regenXTicksAfterKill (deathmatch, swords,
 // sniper_shotgun: 20). team_deathmatch and survival leave it undefined, so the client never heals on a
 // kill there and neither may we, or health disagrees after every kill.
-function modeHasKillRegen() { const m = S.get("gameMode"); return m !== "team_deathmatch" && m !== "survival" && m !== "infection" && m !== "last_team_standing" && m !== "capture_the_flag" && m !== "search_and_destroy"; }
+function modeHasKillRegen() { const m = S.get("gameMode"); return m !== "last_man_standing" && m !== "team_deathmatch" && m !== "survival" && m !== "infection" && m !== "last_team_standing" && m !== "capture_the_flag" && m !== "search_and_destroy"; }
 function _blankTeamScore() { return { kills: 0, deaths: 0, score: 0, round_wins: 0, flags: 0 }; }
 // Where to splice extra blocks into a tick body: before 280 — and before a 279 riding just ahead of
 // it, which the decoder reads as part of the same trailer (279 -> 280 -> 281 -> 296...).
@@ -3151,6 +3185,311 @@ function tickLtsRevives(sessions) {
   }
 }
 
+// ── Battle Royale (client gameModes.last_man_standing) ───────────────────────────────────────
+// Client config (bundle 1-7-1): noRespawn, playersSpawnWithNoGun, noHealthRegen, enableItems,
+// useWeaponTiers (maxWeaponTier 8, maxWeaponTierPerSpawn 4, spawn weights .6/.2/.15/.05),
+// noWeaponRespawn, enableGlide, startDelayBR 40, shipDealsDmgAfter 15, zoneInterval 80,
+// zoneDuration 25, zoneLoss .5, countHumansToStartBR 999 (so only the delay starts it),
+// noJumpAndSprintWhileWaiting, botsSpawnWithRndPrimary. An official private room on Formation,
+// Baron and Issitoq (lagtest/official_mode_probe.js, official_br.json) showed the rest:
+//   - a new game is matchState 4: everyone spawns on the drop ship (the map's spawns), invincible
+//     (999999), ticksLeftInRound counting down from 999999. The ship's doors are collision group 4,
+//     solid only in state 4 (the client's ray/capsule mask is 5 in state 4, else 1, |8 while
+//     ColliderPool.someoneInShip); the ship itself is group 8.
+//   - 800 ticks after the game was created: matchState 0, gameStartedAt (298) = that tick,
+//     invincibleCountdown 200. Jump off, glide (canUseGlideNow, opcode 205) and loot.
+//   - from gameStartedAt + 300 anyone within 120 u of the ship's centre takes zone damage
+//     (.00133/tick); above ship + 40 is instant death; the ship's colliders go when no player is
+//     within 100 u below its centre.
+//   - zone: starts as the map's battleRoyaleCircle; 505 ticks in, the next circle (half the radius,
+//     somewhere inside) is announced with zoneStartTime 1600; it moves over zoneDuration (500 ticks);
+//     the next one is announced 505 ticks into each 1600-tick interval. Outside it: .00133/tick.
+//   - last player standing wins; with no human left the game ends (END_BR_IF_NO_HUMANS_LEFT).
+//     Game over (state 1) 20 ticks later, ~400 ticks of scoreboard, then a new game on the next map
+//     of the rotation (Formation, Baron, Issitoq) — a fresh load, which is also what resets the ship.
+const BR_STATE_SHIP = 4;
+const BR_START_DELAY_TICKS = 40 * 20;            // startDelayBR
+const BR_SHIP_DMG_AFTER_TICKS = 15 * 20;         // shipDealsDmgAfter
+const BR_SHIP_DMG_RADIUS = 120;                  // GameConstants.SHIP_DMG_RADIUS
+const BR_ZONE_DMG_PER_TICK = 0.00133;            // GameConstants.ZONE_DMG_PER_TICK
+const BR_ZONE_INTERVAL_TICKS = 80 * 20;          // zoneInterval
+const BR_ZONE_DURATION_TICKS = 25 * 20;          // zoneDuration (the client's getZoneInfoAtTime)
+const BR_ZONE_ANNOUNCE_AT = 505;                 // official: the next circle appears 505 ticks into an interval
+const BR_ZONE_LOSS = 0.5;                        // zoneLoss
+const BR_ZONE_MIN_RADIUS = 6;
+const BR_END_DELAY_TICKS = 20;
+const BR_SCOREBOARD_TICKS = 400;
+const BR_START_INVINCIBLE = 200;
+const BR_MAPS = ["Formation", "Baron", "Issitoq"];
+const BR_MOVE_CFG = { name: "Battle Royale", battleRoyale: true, enableGlide: true, noJumpAndSprintWhileWaiting: true,
+  noHealthRegen: true, botsSpawnWithRndPrimary: true };
+function isBr() { return S.get("gameMode") === "last_man_standing"; }
+// The drop ship's centre: FullGameState.create averages the map's 'Bot Party' nav nodes.
+const _shipMemo = { nav: null, v: null };
+function brShipCentre() {
+  const nav = bpw.navmesh || [];
+  if (_shipMemo.nav === nav && _shipMemo.v) return _shipMemo.v;
+  let x = 0, y = 0, z = 0, n = 0;
+  for (const q of nav) if (q && q.tag === "Bot Party") { x += q.x; y += q.y; z += q.z; n++; }
+  _shipMemo.nav = nav;
+  _shipMemo.v = n ? { x: x / n, y: y / n, z: z / n, ok: true } : { x: 0, y: 0, z: 0, ok: false };
+  return _shipMemo.v;
+}
+function brMapHasShip() { return brShipCentre().ok; }
+// The map's starting circle, or (like the client) one around its spawns.
+function brInitialCircle() {
+  const c = bpw.brCircle;
+  if (c && Number.isFinite(c.r) && c.r > 0) return { x: c.x, z: c.z, r: c.r };
+  const sp = bpw.spawnPoints || [];
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (const p of sp) { minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x); minZ = Math.min(minZ, p.z); maxZ = Math.max(maxZ, p.z); }
+  if (!sp.length) return { x: 0, z: 0, r: 300 };
+  return { x: (minX + maxX) / 2, z: (minZ + maxZ) / 2, r: Math.max(50, Math.hypot(maxX - minX, maxZ - minZ) / 2) };
+}
+// getZoneInfoAtTime: the circle `t` ticks after gameStartedAt.
+function brZoneAt(t) {
+  const z = match.br && match.br.zone;
+  if (!z) return null;
+  const i = Math.min(Math.max((t - z.startTime) / BR_ZONE_DURATION_TICKS, 0), 1);
+  return { x: z.sx + (z.ex - z.sx) * i, z: z.sz + (z.ez - z.sz) * i, r: z.sr + (z.er - z.sr) * i };
+}
+function _brAlive(s) {
+  const p = s && s.playerState;
+  return !!p && !p._holdForPlay && p.healthPoints > 0 && !(p.deathStateTimer > 0);
+}
+function _brNextMap() {
+  const cur = String(match.mapTitle || bpw.activeMapName || "");
+  const i = BR_MAPS.findIndex((m) => m.toLowerCase() === cur.toLowerCase());
+  return BR_MAPS[(i + 1) % BR_MAPS.length];
+}
+let _brGameSeq = 0;
+// A new game: a fresh map load (the client rebuilds its drop ship only on a load), everyone on the
+// ship. The first game keeps the current map when it already has a ship.
+function brNewGame(sessions, first) {
+  const id = ++_brGameSeq;
+  match.br = { id, loading: true, startedAt: null, zone: null, shipGone: false, endAt: null, overAt: null, nextAnnounce: 0, zoneIdx: 0 };
+  match.gameMode = ROUND_END_GAMEMODE;
+  const target = (first && brMapHasShip()) ? null : (brMapHasShip() ? _brNextMap() : BR_MAPS[0]);
+  const begin = () => { if (match.br && match.br.id === id) brBeginWaiting(sessions, !target); };
+  if (!target || typeof switchMap !== "function") { begin(); return; }
+  switchMap(sessions, target).then(begin, (e) => {
+    console.log(`[evio-local] BR: map ${target} failed to load (${e && e.message}) — staying on ${match.mapTitle}`);
+    begin();
+  });
+}
+function brBeginWaiting(sessions, reload) {
+  const B = match.br;
+  if (reload) {
+    // Same map: still a fresh load for the clients (drop ship, door, fog all reset on load).
+    match.mapGeneration += 1;
+    respawnAll(sessions);
+    for (const s of sessions.values()) if (s && s.accepted) resetSessionInputStream(s);
+    match.reintroTicks = 120;
+  }
+  B.loading = false;
+  match.gameMode = BR_STATE_SHIP;
+  match.timer = 999999;
+  match.roundStartTick = _live.globalTick || 0;
+  const c = brInitialCircle();
+  B.zone = { sx: c.x, sz: c.z, ex: c.x, ez: c.z, sr: c.r, er: c.r, startTime: 0 };
+  B.nextAnnounce = BR_ZONE_ANNOUNCE_AT; B.zoneIdx = 0;
+  _resetPickupState();
+  for (const s of sessions.values()) {
+    if (!s || !s.accepted || !s.playerState) continue;
+    s._brGame = id_of(B);
+    s._brDropAt = null; s._brDropped = false;
+    const p = s.playerState;
+    enforceModeLoadout(p, true);   // playersSpawnWithNoGun: the sword only, every game
+    if (p._ps) p._ps.Qalaptp = 999999;
+    p.weaponTiers = {};
+  }
+  console.log(`[evio-local] BR: game ${B.id} — everyone on the drop ship (${match.mapTitle}), starts in ${BR_START_DELAY_TICKS / 20}s`);
+}
+function id_of(B) { return B ? B.id : 0; }
+function brStart(sessions) {
+  const B = match.br, now = _live.globalTick || 0;
+  match.gameMode = 0;
+  B.startedAt = now;
+  match.roundStartTick = now;
+  for (const s of sessions.values()) {
+    const p = s && s.accepted && s.playerState;
+    if (!p) continue;
+    s._brGame = B.id;
+    if (p._ps) p._ps.Qalaptp = BR_START_INVINCIBLE;
+  }
+  console.log(`[evio-local] BR: game ${B.id} started — jump off the ship!`);
+}
+// Leaving the mode: put the ship back in the collision world for whatever comes next.
+function brLeave() {
+  match.br = null;
+  if (bpw.world && bpw.world.constructor) bpw.world.constructor.Qknp5c4 = true;
+}
+function _brAnnounceZone() {
+  const B = match.br, z = B.zone;
+  z.sx = z.ex; z.sz = z.ez; z.sr = z.er;
+  const nr = Math.max(BR_ZONE_MIN_RADIUS, z.sr * BR_ZONE_LOSS);
+  const a = Math.random() * 2 * Math.PI, d = Math.sqrt(Math.random()) * Math.max(0, z.sr - nr);
+  z.ex = z.sx + Math.cos(a) * d; z.ez = z.sz + Math.sin(a) * d; z.er = nr;
+  B.zoneIdx += 1;
+  z.startTime = B.zoneIdx * BR_ZONE_INTERVAL_TICKS;
+  B.nextAnnounce = B.zoneIdx * BR_ZONE_INTERVAL_TICKS + BR_ZONE_ANNOUNCE_AT;
+  console.log(`[evio-local] BR: next zone r ${nr.toFixed(0)} at (${z.ex.toFixed(0)}, ${z.ez.toFixed(0)}), moves in ${((z.startTime - (_live.globalTick - B.startedAt)) / 20).toFixed(0)}s`);
+}
+// Zone and ship damage, and the ship-ceiling kill: the client's PlayerState tick, server side.
+function _brHurt(sessions) {
+  const B = match.br, el = (_live.globalTick || 0) - B.startedAt;
+  const zone = brZoneAt(el), sc = brShipCentre();
+  const shipHurts = sc.ok && el >= BR_SHIP_DMG_AFTER_TICKS;
+  for (const s of sessions.values()) {
+    if (!s || !s.accepted || !_brAlive(s)) continue;
+    const p = s.playerState, pos = p.position;
+    if (sc.ok && pos.y > sc.y + 40) { applyDamage(p, 999999, null, { victimIsBot: !!s.isBot }); continue; }
+    if (zone && Math.hypot(zone.x - pos.x, zone.z - pos.z) > zone.r) applyDamage(p, BR_ZONE_DMG_PER_TICK, null, { victimIsBot: !!s.isBot });
+    if (shipHurts && _brAlive(s) && Math.hypot(pos.x - sc.x, pos.y - sc.y, pos.z - sc.z) < BR_SHIP_DMG_RADIUS) {
+      applyDamage(p, BR_ZONE_DMG_PER_TICK, null, { victimIsBot: !!s.isBot });
+    }
+  }
+}
+// The nearest point outside the drop ship you can walk to straight from an exit: a clear line from
+// the exit (collision mask 9: the ship, not its doors) and nothing under it for 40 u. Cached per map.
+const _dropMemo = { nav: null, pts: new Map() };
+function brShipDropPoint(e) {
+  if (_dropMemo.nav !== bpw.navmesh) { _dropMemo.nav = bpw.navmesh; _dropMemo.pts = new Map(); }
+  const key = `${e.x},${e.y},${e.z}`;
+  if (_dropMemo.pts.has(key)) return _dropMemo.pts.get(key);
+  const sc = brShipCentre();
+  const base = Math.atan2(e.z - sc.z, e.x - sc.x);
+  // The exits sit on the rim of the ship's floor hatch (the 'doors', group 4, cover it only while
+  // waiting): usually there is nothing under the exit itself.
+  let found = phys.raycastWorld(bpw.world, e.x, e.y + 0.6, e.z, 0, -1, 0, 40, 9) ? null : { x: e.x, y: e.y + 0.2, z: e.z };
+  for (let dist = 4; dist <= 40 && !found; dist += 2) {
+    for (let k = 0; k < 24 && !found; k++) {
+      const a = base + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (Math.PI / 12);
+      const x = e.x + Math.cos(a) * dist, z = e.z + Math.sin(a) * dist, y = e.y + 1.5;   // body height: over the door sill
+      const wall = phys.raycastWorld(bpw.world, e.x, y, e.z, x - e.x, 0, z - e.z, dist, 9);
+      if (wall) continue;
+      if (phys.raycastWorld(bpw.world, x, y, z, 0, -1, 0, 40, 9)) continue;
+      found = { x, y: e.y + 0.2, z };
+    }
+  }
+  if (!found) found = { x: e.x + (e.x - sc.x) * 0.5, y: e.y + 0.2, z: e.z + (e.z - sc.z) * 0.5 };
+  _dropMemo.pts.set(key, found);
+  return found;
+}
+// Where a bot should be: the circle the zone is moving to.
+function brBotZoneGoal() {
+  const B = match.br;
+  if (!B || !B.zone || match.gameMode !== 0) return null;
+  return { x: B.zone.ex, z: B.zone.ez, r: B.zone.er };
+}
+const BR_BOT_PRIMARIES = [4, 336, 9, 5];   // the client's random-primary list (Auto Rifle, Burst Rifle, Laser Rifle, Hand Cannon)
+const _brIdle = () => [0.05, [[], [], [], [0, 0]]];
+// A bot's battle royale frame while it is on the ship or dropping; null hands it to the normal AI.
+function brBotFrame(session, tick) {
+  const B = match.br, p = session.playerState;
+  if (!B || B.loading || match.gameMode !== 0) return _brIdle();   // on the ship / scoreboard: stand still
+  if (!(p.healthPoints > 0) || p.deathStateTimer > 0) return null;
+  const sc = brShipCentre();
+  if (!session._brDropped) {
+    if (!sc.ok) { session._brDropped = true; return null; }
+    if (session._brDropAt == null || session._brDropGame !== B.id) {
+      session._brDropGame = B.id;
+      session._brDropAt = B.startedAt + 20 + Math.floor(Math.random() * 260);   // staggered, like official
+    }
+    if (tick < session._brDropAt) return _brIdle();
+    const exits = (bpw.navmesh || []).filter((n) => n.tag === "Bot Exits");
+    const e = exits.length ? exits[Math.floor(Math.random() * exits.length)] : { x: sc.x + 30, y: sc.y, z: sc.z };
+    // Out through the door into open air (brShipDropPoint), 'grounded at the start of the tick' so
+    // the glide arms.
+    const dp = brShipDropPoint(e);
+    const ps = p._ps;
+    p.position.x = dp.x; p.position.y = dp.y; p.position.z = dp.z;
+    if (ps && ps.Qdsukt4) { ps.Qdsukt4.x = p.position.x; ps.Qdsukt4.y = p.position.y; ps.Qdsukt4.z = p.position.z; ps.Q9t2fit = true; }
+    session._brDropped = true;
+    // land somewhere inside where the zone is heading
+    const zc = brBotZoneGoal() || { x: B.zone.sx, z: B.zone.sz, r: B.zone.sr };
+    const a = Math.random() * 2 * Math.PI, d = Math.sqrt(Math.random()) * zc.r * 0.6;
+    session._brGlideTo = { x: zc.x + Math.cos(a) * d, z: zc.z + Math.sin(a) * d };
+    if (session._ai) { session._ai.path = null; session._ai.targetId = null; }
+    return _brIdle();
+  }
+  if (session._brGlideTo) {
+    if (p.grounded && p.position.y < sc.y - 100) {
+      session._brGlideTo = null;
+      // botsSpawnWithRndPrimary: a random primary with infinite reserve once down
+      const nid = BR_BOT_PRIMARIES[Math.floor(Math.random() * BR_BOT_PRIMARIES.length)];
+      if (!(p.weaponList || []).some((w) => BR_BOT_PRIMARIES.includes(w))) {
+        _grantPickupWeapon(p, nid, true, 1, session);
+        if (p.pickupAmmo) p.pickupAmmo[nid] = 999999;
+      }
+      return null;
+    }
+    const t = session._brGlideTo;
+    const dx = t.x - p.position.x, dz = t.z - p.position.z;
+    const desiredYaw = Math.atan2(-dx, -dz);
+    const maxStep = 220 * DEG2RAD * (TICK_MS / 1000);
+    const dYaw = Math.max(-maxStep, Math.min(maxStep, _wrapAngle(desiredYaw - p.yaw)));
+    const scale = (typeof LOOK_SCALE === "number" && LOOK_SCALE) ? LOOK_SCALE : 1;
+    const far = Math.hypot(dx, dz) > 3;
+    return [0.05, [far ? [0] : [], [], [], [dYaw / scale, 0]]];
+  }
+  return null;
+}
+function tickBrMatch(sessions) {
+  if (!match.br) { brNewGame(sessions, true); return; }
+  const B = match.br;
+  if (B.loading) return;
+  const now = _live.globalTick || 0;
+  match.timer -= 1;
+  const all = [...sessions.values()].filter((s) => s && s.accepted && s.playerState && !s.playerState._holdForPlay);
+  const humans = all.filter((s) => !s.isBot);
+  if (match.gameMode === BR_STATE_SHIP) {
+    // Arrivals during the wait: on the ship like everyone else — sword only (their account gun
+    // would otherwise ride along), invincible.
+    for (const s of all) {
+      if (s._brGame === B.id) continue;
+      s._brGame = B.id;
+      enforceModeLoadout(s.playerState, true);
+      if (s.playerState._ps) s.playerState._ps.Qalaptp = 999999;
+    }
+    // The countdown runs from the game's creation; with nobody real aboard it holds.
+    if (!humans.length) { match.timer = 999999; return; }
+    if (999999 - match.timer >= BR_START_DELAY_TICKS) brStart(sessions);
+    return;
+  }
+  if (match.gameMode === 0) {
+    // Late joiners watch this game and play the next one.
+    for (const s of all) {
+      if (s._brGame === B.id) continue;
+      s._brGame = B.id;
+      const p = s.playerState;
+      p.healthPoints = 0; p.armorPoints = 0; if (!(p.deathStateTimer > 0)) p.deathStateTimer = 1;
+      if (p._ps) p._ps.Qq7zdfv = 0;
+    }
+    const el = now - B.startedAt;
+    if (el >= B.nextAnnounce && B.zone && B.zone.er > BR_ZONE_MIN_RADIUS) _brAnnounceZone();
+    // The ship's colliders go once nobody is within 100 u below its centre (client battleRoyaleChecks).
+    const sc = brShipCentre();
+    if (!B.shipGone && sc.ok && all.length > 1 && !all.some((s) => s.playerState.position.y > sc.y - 100)) {
+      B.shipGone = true;
+      console.log("[evio-local] BR: everyone has left the drop ship");
+    }
+    _brHurt(sessions);
+    const alive = all.filter(_brAlive);
+    if (B.endAt == null && all.length && (alive.length <= 1 || !alive.some((s) => !s.isBot))) {
+      B.endAt = now + BR_END_DELAY_TICKS;
+      B.winners = alive.map((s) => s.displayName || s.playerId);
+    }
+    if (B.endAt != null && now >= B.endAt) {
+      match.gameMode = ROUND_END_GAMEMODE;
+      B.overAt = now;
+      console.log(`[evio-local] BR: game ${B.id} over — ${B.winners.length === 1 ? B.winners[0] + ' wins' : (B.winners.length ? B.winners.length + ' left standing' : 'nobody left')}`);
+    }
+    return;
+  }
+  if (match.gameMode === ROUND_END_GAMEMODE && B.overAt != null && now - B.overAt >= BR_SCOREBOARD_TICKS) brNewGame(sessions, false);
+}
+
 // ── Infection ─────────────────────────────────────────────────────────────────────────────────
 // Client gameModes.infection + its shared PlayerState code (bundle 1-7-1), and an official private
 // room recorded with two humans (lagtest/official_mode_probe.js, SECOND=1):
@@ -3293,9 +3632,12 @@ function modeDisablesWeaponSpawns() {
 // Put a player (or bot) on the mode's weapon set if they are not on it already — at join, after a
 // loadout change, after a mode switch. Changes nothing for a player already on it, so it is safe to
 // call every tick. Returns true when it changed something.
-function enforceModeLoadout(p) {
+function enforceModeLoadout(p, force) {
   const def = modeLoadoutDef();
   if (!def || !p) return false;
+  // A start-only set (battle royale) is put on at the start of a game, never re-imposed afterwards.
+  const m = MODE_LOADOUTS[GAME_MODE];
+  if (m && m.startOnly && !force) return false;
   const cur = Array.isArray(p.weaponList) ? p.weaponList : [];
   if (cur.length === def.list.length && def.list.every((w, i) => cur[i] === w)) return false;
   p.weaponList = def.list.slice();
@@ -3732,6 +4074,7 @@ function applyExplosionDamage(blastPos, rawDmg, aoe, ownerSid, weaponType, sessi
   // getDmg/getAoe scale both, so the blast has to as well.
   const _owner = sessions && typeof sessions.get === "function" ? sessions.get(ownerSid) : null;
   const _tier = _owner && _owner.playerState ? survivalWeaponTier(_owner.playerState, weaponType) : 1;
+  rawDmg *= brDamageMult(weaponType);
   if (_tier > 1) {
     rawDmg *= Math.pow(SURVIVAL_OFFICIAL.tierDmg, _tier - 1);
     aoe *= Math.pow(SURVIVAL_OFFICIAL.tierAoe, _tier - 1);
@@ -4780,6 +5123,8 @@ function applySpawnCounters(ps) {
   ps.Qalaptp = SPAWN_PROTECT_TICKS > 0
     ? SPAWN_PROTECT_TICKS
     : -1;                                // 181 — the client's "no protection" value is -1, not 0
+  // PlayerState.respawn: `invincibleCountdown = 4 === matchState && battleRoyale ? 999999 : ...`
+  if (isBr() && match.gameMode === BR_STATE_SHIP) ps.Qalaptp = 999999;
 }
 
 // ── Combat loop: server-authoritative hitscan → damage → death → respawn ───────────────
@@ -5033,6 +5378,7 @@ function tickHealthRegen(p) {
   // there is no passive OR kill-triggered regen at all in survival; health only comes back via
   // the revive mechanic (SURVIVAL_REVIVE_HEAL) or a health kit.
   if (GAME_MODE === "survival") return;
+  if (isBr()) return;   // battle royale: noHealthRegen — health only comes back from items
 
   // Fires on the exact tick, matching the client's `=== round(regenXTicksAfterKill)`.
   if (modeHasKillRegen() && p.ticksSinceKill === REGEN_AFTER_KILL_TICKS) p.forceRegen = true;
@@ -5697,7 +6043,7 @@ function applyHit(shooter, sessions, hit, eye, shotSid) {
   // The bot multiplier (official BOT_DAMAGE_MODIFIER) is applied in applyDamage, so it covers grenades too.
   const zombieBite = isInfection() && shooter.equippedWeaponId === ZOMBIE_MELEE_WEAPON_ID && !victim.isZombie;
   const damage = zombieBite ? 1000 : baseDmg * DMG_GLOBAL_MULT * critMult * LOBBY_DAMAGE_MULT
-    * survivalTierDmgMult(shooter, shooter.equippedWeaponId);
+    * survivalTierDmgMult(shooter, shooter.equippedWeaponId) * brDamageMult(shooter.equippedWeaponId);
   // Same resolution as botMult above, reused for the botFriendlyFire gate inside applyDamage.
   const victimSession = sessions.get(victim._ownerSid);
   // Medal context for scoring: headshot bonus (+10) and the sword medal (+20). victimUid drives the
@@ -6392,7 +6738,15 @@ function _pickWanderGoal(graph) {
   const nodes = graph.nodes;
   if (!nodes.length) return null;
   const grounded = nodes.filter((n) => n.tag === "Ground");
-  const pool = grounded.length ? grounded : nodes;
+  let pool = grounded.length ? grounded : nodes;
+  // Battle royale: roam inside where the zone is going (or the closest spots to it).
+  const zc = isBr() ? brBotZoneGoal() : null;
+  if (zc) {
+    const inside = pool.filter((n) => n.tag !== "Bot Party" && n.tag !== "Bot Exits" && Math.hypot(n.x - zc.x, n.z - zc.z) < zc.r * 0.8);
+    if (inside.length) pool = inside;
+    else pool = pool.filter((n) => n.tag !== "Bot Party" && n.tag !== "Bot Exits").sort((a, b) => Math.hypot(a.x - zc.x, a.z - zc.z) - Math.hypot(b.x - zc.x, b.z - zc.z)).slice(0, 5);
+    if (!pool.length) pool = grounded.length ? grounded : nodes;
+  }
   return pool[Math.floor(Math.random() * pool.length)];
 }
 
@@ -6634,6 +6988,10 @@ function _navigate(session, globalTick) {
   }
 
   const ARRIVE_DIST = 2.5;
+  if (isBr() && ai.path && ai.path.length) {
+    const zc = brBotZoneGoal(), goal = ai.path[ai.path.length - 1];
+    if (zc && Math.hypot(goal.x - zc.x, goal.z - zc.z) > zc.r && !(globalTick < (ai._brReplanTick || 0))) { ai.path = null; ai.nextRepathTick = 0; ai._brReplanTick = globalTick + 100; }
+  }
   if (!ai.path || !ai.path.length) {
     if (globalTick < (ai.nextRepathTick || 0)) return { held: [], pressed: [], lookDelta: [0, 0] };
     const goal = _pickWanderGoal(graph);
@@ -7288,8 +7646,9 @@ function processDeathRespawn(sessions) {
       if (p.deathStateTimer > SURVIVAL_BLEEDOUT_TICKS) s.survivalOut = true;
     } else if (GAME_MODE === "survival" && s.isSurvivalBot) {
       survivalBotDeathTick(s, p);
-    } else if (isSubRoundMode()) {
+    } else if (isSubRoundMode() || isBr()) {
       // no respawn: down until a teammate revives them (last team standing) or the next sub-round
+      // (battle royale: until the next game)
     } else if (p.deathStateTimer > RESPAWN_TICKS) {
       respawnPlayerNow(p);
     }
@@ -8478,6 +8837,11 @@ function _integrateWithExtractedPhysics(playerState, serverTick, explicitFrames)
     Qwhlcfo: serverTick,
     Qsvkg5s: bpw.gameSettings,
   };
+  // Battle royale: g() reads matchState (no jump/sprint on the ship while waiting) and the mode
+  // config (glide). Every other mode keeps the default deathmatch config, as before.
+  const _brCfg = isBr() ? BR_MOVE_CFG : undefined;
+  if (_brCfg) { gs.Qbu40n9 = match.gameMode; const sc = brShipCentre(); gs.Qr2kqt4 = sc.x; gs.Qr2kqt5 = sc.y; gs.Qr2kqt6 = sc.z; }
+  const _wasGrounded = !!ps.Q9t2fit;
 
   // MERGED single step per client tick — matches the client's reconciler/predictState
   // (Qto0i2z), the AUTHORITATIVE per-tick state the server must reproduce.  The client
@@ -8580,12 +8944,12 @@ function _integrateWithExtractedPhysics(playerState, serverTick, explicitFrames)
       // Pass the REAL weapon DB (see WEAPON_DB) — without it g() cannot find the equipped weapon
       // and forces zooming=false, undoing the ADS state + its 0.65x move-speed cut every tick.
       const _t0 = Date.now();
-      phys.tickMovementSubFrames(bpw.gameSettings, ps, sfNoLook, bpw.world, gs, undefined, WEAPON_DB);
+      phys.tickMovementSubFrames(bpw.gameSettings, ps, sfNoLook, bpw.world, gs, _brCfg, WEAPON_DB);
       _addSimSubTiming("tickMovement", Date.now() - _t0);
     } else {
       const rawFrames = phys.makeRawFrames([{ held: curHeld, pressed: newlyPressed }]);
       const _t0 = Date.now();
-      phys.tickMovement(bpw.gameSettings, ps, rawFrames, bpw.world, gs, undefined, WEAPON_DB);
+      phys.tickMovement(bpw.gameSettings, ps, rawFrames, bpw.world, gs, _brCfg, WEAPON_DB);
       _addSimSubTiming("tickMovement", Date.now() - _t0);
     }
     // Map portals. The client runs this immediately AFTER movement and before the out-of-bounds
@@ -8596,8 +8960,11 @@ function _integrateWithExtractedPhysics(playerState, serverTick, explicitFrames)
     // movement step skips the portals there, so a server that still teleported would snap anyone
     // who walked into one back and forth.
     if (!modeDisablesMapTeleporters()) {
-      teleport.applyMapTeleporters(ps, bpw.teleporters, serverTick, match.teleporterUseTicks);
+      teleport.applyMapTeleporters(ps, bpw.teleporters, serverTick, match.teleporterUseTicks, isBr());
     }
+    // canUseGlideNow (opcode 205): the client updates it at the end of its player tick.
+    if (_brCfg) phys.updateCanUseGlideNow(gs, ps, _wasGrounded, _brCfg, WEAPON_DB);
+    else ps.Qf62txz = false;
 
     // Weapon switching uses the same merged held/pressed action sets as movement.
     processWeaponSwitch(playerState, curHeld, newlyPressed);
@@ -9811,6 +10178,8 @@ function appendPlayerTickBody(body, playerId, playerState = createPlayerSimState
       // 202 plantingBombSiteId / 203 plantingBombTimer / 204 defuseTimer (search and destroy)
       ...(isSnd() ? [202, Number.isFinite(playerState.plantingBombSiteId) ? playerState.plantingBombSiteId : -1,
         203, playerState.plantingBombTimer | 0, 204, playerState.defuseTimer | 0] : []),
+      // 205 canUseGlideNow — battle royale glide (delta-coded on the client: absent keeps it).
+      ...(isBr() ? [205, !!_psOf(playerState).Qf62txz] : []),
       // 207 isThirdPerson: kept FALSE. (isThirdPerson would push a DEAD player into the spectator branch
       // (:53201) instead of the alive=4 killcam else-branch, and is meant for a manual 3rd-person toggle.)
       207, false,
@@ -10060,7 +10429,13 @@ function buildTickBody(playerId, tick, playerState = createPlayerSimState(), pee
   // {N} spawns in {time}", "{N} bots alive") computes elapsed round time from this entirely
   // client-side — see match.roundStartTick's own comment. Sent every tick (not bootstrap-only)
   // so it's never stale even if a client missed the bootstrap packet somehow.
-  trailer(298, match.gameMode === MATCH_STATE_WAITING ? 999999 : match.roundStartTick);
+  trailer(298, (match.gameMode === MATCH_STATE_WAITING || (isBr() && (!match.br || match.br.startedAt == null))) ? 999999
+    : (isBr() ? match.br.startedAt : match.roundStartTick));
+  // 299-305 the zone: start/end centre and radius, and when it starts to move (ticks after 298).
+  if (isBr() && match.br && match.br.zone) {
+    const z = match.br.zone;
+    body.push(299, z.sx, 300, z.sz, 301, z.ex, 302, z.ez, 303, z.sr, 304, z.er, 305, z.startTime | 0);
+  }
   // 306 Qvio95c — the active special wave's name, or null when none. The client turns this
   // straight into the "Special wave spawning: X" chat line and the #special_wave_info text on
   // its own — see tickSurvivalWaves/SPECIAL_WAVE_TYPES. 306 > 298 so it rides here too.
@@ -10071,6 +10446,8 @@ function buildTickBody(playerId, tick, playerState = createPlayerSimState(), pee
   // state it cannot ride in the header: the client's single ascending scan would stall on it and
   // silently drop every player block. Stays absent until a portal is actually used.
   if (match.teleporterUseTicks.length) trailer(308, match.teleporterUseTicks);
+  // 309-311 the drop ship's centre (FullGameState: the mean of the map's 'Bot Party' nav nodes).
+  if (isBr()) { const sc = brShipCentre(); body.push(309, sc.x, 310, sc.y, 311, sc.z); }
   // 328-343 the flags (positions, carriers, at-base, stands) — after 308 in the decoder's order.
   if (isCtf()) {
     if (!match.ctf) resetCtf();
@@ -10689,6 +11066,7 @@ const SURVIVAL_INTERMISSION_TICKS = 500;
 // own declaration further down this file.
 function _isSurvivalMode() { return S.get("gameMode") === "survival"; }
 function roundTicksForMode() {
+  if (S.get("gameMode") === "last_man_standing") return 999999;   // FullGameState.create: survival || battleRoyale
   return _isSurvivalMode() ? SURVIVAL_ROUND_TICKS : ROUND_TICKS;
 }
 function intermissionTicksForMode() {
@@ -10775,7 +11153,7 @@ async function loadTestMap(sessions, bytes, name) {
 function applyLoadedMap(sessions, loaded) {
   bpw.setActiveWorld({
     world: loaded.world, spawns: loaded.spawns, teleporters: loaded.teleporters,
-    navmesh: loaded.navmesh, pickupPoints: loaded.pickupPoints, objectivePoints: loaded.objectivePoints, bombSites: loaded.bombSites,
+    navmesh: loaded.navmesh, pickupPoints: loaded.pickupPoints, objectivePoints: loaded.objectivePoints, bombSites: loaded.bombSites, brCircle: loaded.brCircle,
     vertices: loaded.vertices,
     indices: loaded.indices, groupIds: loaded.groupIds, name: loaded.map.title,
   });
@@ -10910,6 +11288,7 @@ function startNewRound(sessions) {
 function tickMatch(sessions) {
   if (!ROUNDS_ENABLED) return;
   if (isSubRoundMode()) { tickLtsMatch(sessions); _tickPeerReintro(sessions); return; }
+  if (isBr()) { tickBrMatch(sessions); _tickPeerReintro(sessions); return; }
   if (Number.isFinite(match.sub) && match.sub !== 0) match.sub = 0;   // left last team standing
   const wasPlaying = match.gameMode === 0;
   match.timer -= 1;
@@ -11366,7 +11745,7 @@ let SWORD_BOT_LEVEL = S.define({
 // applyDamage's gameMode branch. Everything below is additive: when gameMode is "deathmatch"
 // (the default), none of this runs and behavior is unchanged from before this section existed.
 let GAME_MODE = S.define({
-  key: "gameMode", env: "EVIO_GAME_MODE", type: "enum", choices: ["deathmatch", "survival", "sniper_shotgun", "swords", "team_deathmatch", "infection", "last_team_standing", "capture_the_flag", "search_and_destroy"], def: "deathmatch",
+  key: "gameMode", env: "EVIO_GAME_MODE", type: "enum", choices: ["deathmatch", "survival", "sniper_shotgun", "swords", "team_deathmatch", "infection", "last_team_standing", "capture_the_flag", "search_and_destroy", "last_man_standing"], def: "deathmatch",
   category: "Survival", label: "Game mode",
   desc: "\"deathmatch\" (default, respawn-on-timer, PvP) or \"survival\" (co-op vs. escalating "
       + "bot waves, no respawn, no PvP — see the other Survival settings for the wave curve). "
@@ -11383,6 +11762,7 @@ let GAME_MODE = S.define({
   if (v === "survival") S.set("botDamageMult", 0.2, "survival-mode-default");
   swapPlainPoolBotsForMode();   // swords mode wants sword bots in the botCount pool, other modes gun bots
   if ((v === "last_team_standing" || v === "search_and_destroy") && typeof match !== "undefined") match.sub = NaN;   // tickLtsMatch starts a game
+  if (typeof match !== "undefined") { if (v === "last_man_standing") match.br = null; else if (match.br) brLeave(); }   // tickBrMatch starts a game
 });
 // The first round's clock was set at load, before this setting existed (see _isSurvivalMode); give
 // a server started in survival its endless clock now. Nothing has ticked yet at this point.
@@ -11698,6 +12078,10 @@ let SURVIVAL_ARMOR_KIT_AMOUNT = S.define({
 // Rolls what a pickup point offers on (re)spawn — survival-only, matching _rollPickupTier's own
 // pattern. Deathmatch always gets NONE (a plain weapon point, unchanged from before this existed).
 function _rollPickupItem() {
+  if (isBr()) {
+    if (Math.random() >= BR_ITEM_CHANCE) return SURVIVAL_ITEM_INDEX.NONE;
+    return Math.random() < 0.6 ? SURVIVAL_ITEM_INDEX.HEALTH : SURVIVAL_ITEM_INDEX.ARMOR;
+  }
   if (GAME_MODE !== "survival") return SURVIVAL_ITEM_INDEX.NONE;
   if (Math.random() >= SURVIVAL_ITEM_CHANCE) return SURVIVAL_ITEM_INDEX.NONE;
   return Math.random() < 0.6 ? SURVIVAL_ITEM_INDEX.HEALTH : SURVIVAL_ITEM_INDEX.ARMOR;
@@ -11876,7 +12260,7 @@ function survivalBotDeathTick(s, p) {
 // Weapon tiers. The client's own getDmg()/getAoe() multiply by 1.15 / 1.1 per tier above 1 from
 // the tier we stream on opcode 134, so the server has to apply exactly the same factors.
 function survivalWeaponTier(p, nid) {
-  if ((GAME_MODE !== "survival" && GAME_MODE !== "infection") || !p || !p.weaponTiers) return 1;
+  if ((GAME_MODE !== "survival" && GAME_MODE !== "infection" && !isBr()) || !p || !p.weaponTiers) return 1;
   return Math.max(1, p.weaponTiers[nid] | 0);
 }
 function survivalTierDmgMult(p, nid) {
@@ -13574,6 +13958,7 @@ function startServer() {
     const ai = session._ai;
     const dtSeconds = TICK_MS / 1000;
     const curve = botDifficulty.curveForLevel(session.botLevel);
+    if (isBr()) { const f = brBotFrame(session, tick); if (f) return f; }
 
     // Simulated network delay for HITSCAN resolution (see BOT_SIM_LATENCY_MS) — the actual gun/melee
     // lag-comp rewind (withLagComp) is keyed off these two fields for every shooter, real or bot; a

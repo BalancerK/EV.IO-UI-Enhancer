@@ -80,7 +80,11 @@ function rotateY(vec, angle) {
  * @param usedTicks optional array indexed by teleporter id, stamped with the current tick for the
  *                  client's portal VFX (worldState.Qi3xpyi, opcode 308).
  */
-function applyMapTeleporters(ps, teleporters, tick, usedTicks) {
+// brLaunch: battle royale (client `w.battleRoyale ? position.y += DISTANCE_TELEPORT_ABOVE_BR (300)
+// : position.copy(destination)`) — the portal throws you 300 u up where you stand; yaw, velocity and
+// justTeleported (which arms the glide) are applied the same either way.
+const DISTANCE_TELEPORT_ABOVE_BR = 300;
+function applyMapTeleporters(ps, teleporters, tick, usedTicks, brLaunch) {
   if (!teleporters || !ps) return false;
   const idx = teleporterAt(ps.Qdsukt4, teleporters);
   if (idx === ps.Qu5q59u) return false;
@@ -98,9 +102,13 @@ function applyMapTeleporters(ps, teleporters, tick, usedTicks) {
   const to = teleporters[destId];
   if (!to) return false;   // dangling destination id — the client's `V in m` guard
 
-  ps.Qdsukt4.x = to.Qdsukt4.x;
-  ps.Qdsukt4.y = to.Qdsukt4.y;
-  ps.Qdsukt4.z = to.Qdsukt4.z;
+  if (brLaunch) {
+    ps.Qdsukt4.y = ps.Qdsukt4.y + DISTANCE_TELEPORT_ABOVE_BR;
+  } else {
+    ps.Qdsukt4.x = to.Qdsukt4.x;
+    ps.Qdsukt4.y = to.Qdsukt4.y;
+    ps.Qdsukt4.z = to.Qdsukt4.z;
+  }
   // Yaw and velocity are re-based by the portal pair's relative rotation, +180 deg so you come out
   // facing away from the exit rather than back into it.
   const delta = to.Qrmqlp - from.Qrmqlp + Math.PI;

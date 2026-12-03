@@ -4214,6 +4214,14 @@ export default {
   tickMovement,
   tickMovementSubFrames,
   tickRecoilPitch,
+  // The client's PlayerState.updateCanUseGlideNow (Qpampds), run at the END of its player tick:
+  // grounded -> no glide; airborne and grounded at the start of the tick within 120 u of the ship ->
+  // glide; just teleported (battle royale) -> glide. gs carries the ship centre (Qr2kqt4/5/6). The
+  // bot-weapon branch is the server's (isServer false here: the caller gives bots their gun itself).
+  updateCanUseGlideNow(gs, ps, wasGrounded, cfg, weaponData) {
+    Zh.Q2cwf0f.Qpampds(gs, ps, wasGrounded, cfg, weaponData || makeWeaponData(), false);
+    return !!ps.Qf62txz;
+  },
   // Aim direction (unit vector) from yaw+pitch — same Qdle1yl the teleport uses, so a
   // thrown grenade flies exactly where the player looks. Returns a plain {x,y,z}.
   aimDirection(yaw, pitch) {

@@ -452,6 +452,7 @@
     deathmatch: 'Everyone for themselves. Kill regen on.',
     team_deathmatch: 'Two teams, first to the kill target wins. Teammates cannot hurt each other; bots are dealt out evenly and reshuffled every round.',
     search_and_destroy: 'Attackers plant the bomb at a site, defenders stop them or defuse it. No respawn, 6 sub-rounds, sides swap at half. Needs a map with bomb sites (Depot).',
+    last_man_standing: 'Battle Royale: everyone drops from the ship, loot tiered weapons and items, stay inside the shrinking zone. No respawn; the last one standing wins. Rotates Formation, Baron and Issitoq.',
     capture_the_flag: 'Steal the enemy flag and bring it to your stand while yours is home. First to the flag target wins. Best on Checkpoint or Dragon Temple (real flag stands).',
     last_team_standing: 'Two teams, no respawn: wipe the other team to win a sub-round. Hold the revive key by a downed teammate to bring them back. Best of 5.',
     infection: 'Humans against zombies. A zombie bite kills, and the bitten come back as zombies. Humans win by surviving the timer.',

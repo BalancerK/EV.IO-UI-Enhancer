@@ -18397,6 +18397,14 @@ var EvioSim = (() => {
     tickMovement,
     tickMovementSubFrames,
     tickRecoilPitch,
+    // The client's PlayerState.updateCanUseGlideNow (Qpampds), run at the END of its player tick:
+    // grounded -> no glide; airborne and grounded at the start of the tick within 120 u of the ship ->
+    // glide; just teleported (battle royale) -> glide. gs carries the ship centre (Qr2kqt4/5/6). The
+    // bot-weapon branch is the server's (isServer false here: the caller gives bots their gun itself).
+    updateCanUseGlideNow(gs2, ps2, wasGrounded, cfg, weaponData) {
+      Zh2.Q2cwf0f.Qpampds(gs2, ps2, wasGrounded, cfg, weaponData || makeWeaponData(), false);
+      return !!ps2.Qf62txz;
+    },
     // Aim direction (unit vector) from yaw+pitch — same Qdle1yl the teleport uses, so a
     // thrown grenade flies exactly where the player looks. Returns a plain {x,y,z}.
     aimDirection(yaw, pitch) {
@@ -18902,7 +18910,8 @@ var EvioSim = (() => {
       const nc2 = r2.readU16();
       for (let i2 = 0; i2 < nc2; i2++) navmesh.push(readNavmeshNode(r2));
     }
-    if (flags2 & 2) r2.readVec4();
+    let brCircle = null;
+    if (flags2 & 2) brCircle = r2.readVec4();
     let objectivePoints = [];
     let bombSites = [];
     if (flags2 & 32) {
@@ -18920,6 +18929,7 @@ var EvioSim = (() => {
     }
     if (flags2 & 8) r2.readF32();
     return {
+      brCircle,
       meshes,
       sceneRoot,
       spawns,
@@ -19010,6 +19020,7 @@ var EvioSim = (() => {
       pickupPoints: geo.pickupPoints,
       objectivePoints: geo.objectivePoints || [],
       bombSites: geo.bombSites || [],
+      brCircle: geo.brCircle || null,
       vertices: geo.vertices,
       indices: geo.indices,
       groupIds: geo.groupIds
@@ -19063,6 +19074,7 @@ var EvioSim = (() => {
     }
     const objectivePoints = (evmap.objectivePoints || []).map((p2) => ({ flag: p2.flag, x: -p2.x, y: p2.y, z: p2.z }));
     const bombSites = (evmap.bombSites || []).map((p2) => ({ x: -p2.x, y: p2.y, z: p2.z, radius: p2.radius }));
+    const brCircle = evmap.brCircle ? { x: -evmap.brCircle.x, z: evmap.brCircle.z, r: evmap.brCircle.w } : null;
     const pickupPoints = (evmap.pickupPoints || []).map((p2) => ({
       x: -p2.Qdsukt4.x,
       y: p2.Qdsukt4.y,
@@ -19084,6 +19096,7 @@ var EvioSim = (() => {
       teleporters,
       objectivePoints,
       bombSites,
+      brCircle,
       navmesh,
       pickupPoints,
       cameraPaths: evmap.cameraPaths || []
@@ -19154,6 +19167,7 @@ var EvioSim = (() => {
   var _gameSettings = null;
   var _spawnPoints = null;
   var _teleporters = [];
+  var _brCircle = null;
   var _bombSites = [];
   var _objectivePoints = [];
   var _pickupPoints = [];
@@ -19191,7 +19205,7 @@ var EvioSim = (() => {
     }
   }
   _init();
-  function setActiveWorld({ world, spawns, teleporters, navmesh, pickupPoints, objectivePoints, bombSites, vertices, indices, groupIds, name }) {
+  function setActiveWorld({ world, spawns, teleporters, navmesh, pickupPoints, objectivePoints, bombSites, brCircle, vertices, indices, groupIds, name }) {
     if (!world) throw new Error("setActiveWorld: no world");
     _world = world;
     if (Array.isArray(spawns) && spawns.length) _spawnPoints = spawns;
@@ -19200,6 +19214,7 @@ var EvioSim = (() => {
     _pickupPoints = Array.isArray(pickupPoints) ? pickupPoints : [];
     _objectivePoints = Array.isArray(objectivePoints) ? objectivePoints : [];
     _bombSites = Array.isArray(bombSites) ? bombSites : [];
+    _brCircle = brCircle || null;
     if (vertices) _vertices = vertices;
     if (indices) _indices = indices;
     if (groupIds) _groupIds = groupIds;
@@ -19237,6 +19252,9 @@ var EvioSim = (() => {
     },
     get bombSites() {
       return _bombSites;
+    },
+    get brCircle() {
+      return _brCircle;
     },
     get navmesh() {
       return _navmesh;
@@ -21586,7 +21604,8 @@ var EvioSim = (() => {
     vec.x = x2 * c2 + z2 * s2;
     vec.z = -x2 * s2 + z2 * c2;
   }
-  function applyMapTeleporters(ps2, teleporters, tick, usedTicks) {
+  var DISTANCE_TELEPORT_ABOVE_BR = 300;
+  function applyMapTeleporters(ps2, teleporters, tick, usedTicks, brLaunch) {
     if (!teleporters || !ps2) return false;
     const idx = teleporterAt(ps2.Qdsukt4, teleporters);
     if (idx === ps2.Qu5q59u) return false;
@@ -21600,9 +21619,13 @@ var EvioSim = (() => {
     const destId = from.Qcnqzx4[Math.floor(hashUnit(String(ps2.Qdsukt4.x)) * from.Qcnqzx4.length)];
     const to2 = teleporters[destId];
     if (!to2) return false;
-    ps2.Qdsukt4.x = to2.Qdsukt4.x;
-    ps2.Qdsukt4.y = to2.Qdsukt4.y;
-    ps2.Qdsukt4.z = to2.Qdsukt4.z;
+    if (brLaunch) {
+      ps2.Qdsukt4.y = ps2.Qdsukt4.y + DISTANCE_TELEPORT_ABOVE_BR;
+    } else {
+      ps2.Qdsukt4.x = to2.Qdsukt4.x;
+      ps2.Qdsukt4.y = to2.Qdsukt4.y;
+      ps2.Qdsukt4.z = to2.Qdsukt4.z;
+    }
     const delta = to2.Qrmqlp - from.Qrmqlp + Math.PI;
     ps2.Qqg4go0 = to2.Qrmqlp + (ps2.Qqg4go0 - from.Qrmqlp) + Math.PI;
     rotateY(ps2.Qyaswvo, delta);
@@ -21795,6 +21818,7 @@ var EvioSim = (() => {
     { id: "last_team_standing", label: "Last Team Standing" },
     { id: "capture_the_flag", label: "Capture the Flag" },
     { id: "search_and_destroy", label: "Search and Destroy" },
+    { id: "last_man_standing", label: "Battle Royale" },
     { id: "swords", label: "Swords" },
     { id: "sniper_shotgun", label: "Sniper Shotgun" },
     { id: "survival", label: "Survival" }
@@ -21829,6 +21853,7 @@ var EvioSim = (() => {
     sndSubRounds: ["match", B2, ["search_and_destroy"]],
     sndRoundTicks: ["match", B2, ["search_and_destroy"]],
     sndBombTicks: ["match", B2, ["search_and_destroy"]],
+    brItemChance: ["match", B2, ["last_man_standing"]],
     // ── Survival internals (the rest of the Survival category is basic, see survivalKey) ──────
     survivalBotRemovalGraceTicks: ["match", A2, ["survival"]],
     survivalMultiBossEveryNWaves: ["match", A2, ["survival"]],
@@ -22507,6 +22532,7 @@ var EvioSim = (() => {
       pickupPoints: built.pickupPoints || [],
       objectivePoints: built.objectivePoints || [],
       bombSites: built.bombSites || [],
+      brCircle: built.brCircle || null,
       vertices: built.vertices,
       indices: built.indices,
       groupIds: built.groupIds,
@@ -22569,6 +22595,7 @@ var EvioSim = (() => {
       pickupPoints: built.pickupPoints || [],
       objectivePoints: built.objectivePoints || [],
       bombSites: built.bombSites || [],
+      brCircle: built.brCircle || null,
       vertices: built.vertices,
       indices: built.indices,
       groupIds: built.groupIds,
@@ -22644,7 +22671,9 @@ var EvioSim = (() => {
     for (const [, ps2] of _physWorldPlayers) {
       allStates[ps2.Q7q6byi] = ps2;
     }
-    const gs2 = { Qa7phk3: allStates, Qbu40n9: 1 };
+    const gs2 = { Qa7phk3: allStates, Qbu40n9: isBr() && match.gameMode === BR_STATE_SHIP ? BR_STATE_SHIP : 1 };
+    const C2 = physics_world_default.world.constructor;
+    if (C2) C2.Qknp5c4 = !(isBr() && match.br && match.br.shipGone);
     physics_world_default.world.Qcw4fab([gs2, gs2], 0, localPlayerId || null);
   }
   var HOST = define({
@@ -24311,9 +24340,43 @@ var EvioSim = (() => {
     PICKUP_RADIUS = v2;
   });
   function _randomPickupWeapon() {
-    return PICKUP_WEAPON_IDS[Math.floor(Math.random() * PICKUP_WEAPON_IDS.length)];
+    const pool = isBr() ? BR_PICKUP_WEAPON_IDS : PICKUP_WEAPON_IDS;
+    return pool[Math.floor(Math.random() * pool.length)];
   }
+  var BR_PICKUP_WEAPON_IDS = [4, 5, 9, 336, 701, 6, 7, 8, 281, 282, 283];
+  var BR_TIER_WEIGHTS = [0.6, 0.2, 0.15, 0.05];
+  var BR_MAX_WEAPON_TIER = 8;
+  var BR_BASE_DAMAGE_MULTI = 0.7;
+  var WEAPON_BR_DMG = _weaponDataMap("brDmg");
+  function brDamageMult(nid) {
+    if (!isBr()) return 1;
+    const d2 = WEAPON_DMG[nid], b2 = WEAPON_BR_DMG[nid];
+    if (Number.isFinite(b2) && d2 > 0) return b2 / d2;
+    return BR_BASE_DAMAGE_MULTI;
+  }
+  var BR_ITEM_CHANCE = define({
+    key: "brItemChance",
+    env: "EVIO_BR_ITEM_CHANCE",
+    type: "number",
+    def: 0.25,
+    min: 0,
+    max: 1,
+    step: 0.05,
+    category: "Gameplay",
+    label: "Battle royale: item chance per loot spot",
+    desc: "Odds a loot spot holds a Health Kit or Armor instead of a gun (enableItems). The official odds are not in the client."
+  }, (v2) => {
+    BR_ITEM_CHANCE = v2;
+  });
   function _rollPickupTier() {
+    if (isBr()) {
+      let r2 = Math.random();
+      for (let i2 = 0; i2 < BR_TIER_WEIGHTS.length; i2++) {
+        if (r2 < BR_TIER_WEIGHTS[i2]) return i2 + 1;
+        r2 -= BR_TIER_WEIGHTS[i2];
+      }
+      return 1;
+    }
     return GAME_MODE === "survival" ? pickWeightedTier() : 1;
   }
   var _pickupState = [];
@@ -24390,10 +24453,10 @@ var EvioSim = (() => {
     const grant = (Number.isFinite(size) && size > 0 ? size : 1) * (GAME_MODE === "survival" ? SURVIVAL_OFFICIAL.pickupAmmoMultiplier : 1);
     const alreadyCarried = Object.prototype.hasOwnProperty.call(p2.pickupAmmo, nid);
     p2.pickupAmmo[nid] = (alreadyCarried ? p2.pickupAmmo[nid] : 0) + grant;
-    if (GAME_MODE === "survival") {
+    if (GAME_MODE === "survival" || isBr()) {
       if (!p2.weaponTiers) p2.weaponTiers = {};
       const prev = alreadyCarried ? p2.weaponTiers[nid] || 1 : 0;
-      const next = Math.min(SURVIVAL_OFFICIAL.maxWeaponTier, prev + Math.max(1, tier | 0));
+      const next = Math.min(isBr() ? BR_MAX_WEAPON_TIER : SURVIVAL_OFFICIAL.maxWeaponTier, prev + Math.max(1, tier | 0));
       p2.weaponTiers[nid] = next;
       if (session && session.ws && prev > 0 && next > prev) {
         safeSend(session.ws, "~4`" + JSON.stringify({ type: "11", data: { wpnId: nid, tier: next } }));
@@ -24409,7 +24472,7 @@ var EvioSim = (() => {
         }
       }
       p2.weaponList.splice(insertAt, 0, nid);
-      if (isBot) {
+      if (isBot || isBr() && p2.equippedWeaponId === SWORD_WEAPON_ID2) {
         p2.backupWeaponId = p2.equippedWeaponId;
         p2.equippedWeaponId = nid;
         p2._ammoGunId = nid;
@@ -24453,7 +24516,7 @@ var EvioSim = (() => {
         st2.weaponTypeId = _randomPickupWeapon();
         st2.tier = _rollPickupTier();
         st2.itemIndex = _rollPickupItem();
-        st2.availableAtTick = tick + PICKUP_RESPAWN_TICKS;
+        st2.availableAtTick = isBr() ? PICKUP_HIDE_SENTINEL : tick + PICKUP_RESPAWN_TICKS;
         break;
       }
     }
@@ -24861,7 +24924,10 @@ var EvioSim = (() => {
     // Official swords mode sets movementSpeedMod 1.5; we deliberately keep DEATHMATCH movement (players
     // know it). The client takes its speed from our wire fields (118/121), so leaving the modifier out
     // here is all it takes. Put `movementSpeedMod: 1.5` back for the official feel.
-    swords: { weapons: [], disableAllWeaponSpawns: true }
+    swords: { weapons: [], disableAllWeaponSpawns: true },
+    // battle royale: playersSpawnWithNoGun — the sword only at the start of each game; everything
+    // else is looted, so the set is NOT re-imposed every tick (startOnly).
+    last_man_standing: { weapons: [], startOnly: true }
   };
   function modeMovementSpeedMod() {
     const m2 = MODE_LOADOUTS[GAME_MODE];
@@ -24908,7 +24974,7 @@ var EvioSim = (() => {
   }
   function modeHasKillRegen() {
     const m2 = get("gameMode");
-    return m2 !== "team_deathmatch" && m2 !== "survival" && m2 !== "infection" && m2 !== "last_team_standing" && m2 !== "capture_the_flag" && m2 !== "search_and_destroy";
+    return m2 !== "last_man_standing" && m2 !== "team_deathmatch" && m2 !== "survival" && m2 !== "infection" && m2 !== "last_team_standing" && m2 !== "capture_the_flag" && m2 !== "search_and_destroy";
   }
   function _blankTeamScore() {
     return { kills: 0, deaths: 0, score: 0, round_wins: 0, flags: 0 };
@@ -25470,6 +25536,325 @@ var EvioSim = (() => {
       console.log(`[evio-local] LTS: ${s2.displayName || s2.playerId} revived ${target.displayName || target.playerId}`);
     }
   }
+  var BR_STATE_SHIP = 4;
+  var BR_START_DELAY_TICKS = 40 * 20;
+  var BR_SHIP_DMG_AFTER_TICKS = 15 * 20;
+  var BR_SHIP_DMG_RADIUS = 120;
+  var BR_ZONE_DMG_PER_TICK = 133e-5;
+  var BR_ZONE_INTERVAL_TICKS = 80 * 20;
+  var BR_ZONE_DURATION_TICKS = 25 * 20;
+  var BR_ZONE_ANNOUNCE_AT = 505;
+  var BR_ZONE_LOSS = 0.5;
+  var BR_ZONE_MIN_RADIUS = 6;
+  var BR_END_DELAY_TICKS = 20;
+  var BR_SCOREBOARD_TICKS = 400;
+  var BR_START_INVINCIBLE = 200;
+  var BR_MAPS = ["Formation", "Baron", "Issitoq"];
+  var BR_MOVE_CFG = {
+    name: "Battle Royale",
+    battleRoyale: true,
+    enableGlide: true,
+    noJumpAndSprintWhileWaiting: true,
+    noHealthRegen: true,
+    botsSpawnWithRndPrimary: true
+  };
+  function isBr() {
+    return get("gameMode") === "last_man_standing";
+  }
+  var _shipMemo = { nav: null, v: null };
+  function brShipCentre() {
+    const nav = physics_world_default.navmesh || [];
+    if (_shipMemo.nav === nav && _shipMemo.v) return _shipMemo.v;
+    let x2 = 0, y2 = 0, z2 = 0, n3 = 0;
+    for (const q2 of nav) if (q2 && q2.tag === "Bot Party") {
+      x2 += q2.x;
+      y2 += q2.y;
+      z2 += q2.z;
+      n3++;
+    }
+    _shipMemo.nav = nav;
+    _shipMemo.v = n3 ? { x: x2 / n3, y: y2 / n3, z: z2 / n3, ok: true } : { x: 0, y: 0, z: 0, ok: false };
+    return _shipMemo.v;
+  }
+  function brMapHasShip() {
+    return brShipCentre().ok;
+  }
+  function brInitialCircle() {
+    const c2 = physics_world_default.brCircle;
+    if (c2 && Number.isFinite(c2.r) && c2.r > 0) return { x: c2.x, z: c2.z, r: c2.r };
+    const sp2 = physics_world_default.spawnPoints || [];
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (const p2 of sp2) {
+      minX = Math.min(minX, p2.x);
+      maxX = Math.max(maxX, p2.x);
+      minZ = Math.min(minZ, p2.z);
+      maxZ = Math.max(maxZ, p2.z);
+    }
+    if (!sp2.length) return { x: 0, z: 0, r: 300 };
+    return { x: (minX + maxX) / 2, z: (minZ + maxZ) / 2, r: Math.max(50, Math.hypot(maxX - minX, maxZ - minZ) / 2) };
+  }
+  function brZoneAt(t2) {
+    const z2 = match.br && match.br.zone;
+    if (!z2) return null;
+    const i2 = Math.min(Math.max((t2 - z2.startTime) / BR_ZONE_DURATION_TICKS, 0), 1);
+    return { x: z2.sx + (z2.ex - z2.sx) * i2, z: z2.sz + (z2.ez - z2.sz) * i2, r: z2.sr + (z2.er - z2.sr) * i2 };
+  }
+  function _brAlive(s2) {
+    const p2 = s2 && s2.playerState;
+    return !!p2 && !p2._holdForPlay && p2.healthPoints > 0 && !(p2.deathStateTimer > 0);
+  }
+  function _brNextMap() {
+    const cur = String(match.mapTitle || physics_world_default.activeMapName || "");
+    const i2 = BR_MAPS.findIndex((m2) => m2.toLowerCase() === cur.toLowerCase());
+    return BR_MAPS[(i2 + 1) % BR_MAPS.length];
+  }
+  var _brGameSeq = 0;
+  function brNewGame(sessions, first) {
+    const id2 = ++_brGameSeq;
+    match.br = { id: id2, loading: true, startedAt: null, zone: null, shipGone: false, endAt: null, overAt: null, nextAnnounce: 0, zoneIdx: 0 };
+    match.gameMode = ROUND_END_GAMEMODE;
+    const target = first && brMapHasShip() ? null : brMapHasShip() ? _brNextMap() : BR_MAPS[0];
+    const begin = () => {
+      if (match.br && match.br.id === id2) brBeginWaiting(sessions, !target);
+    };
+    if (!target || typeof switchMap !== "function") {
+      begin();
+      return;
+    }
+    switchMap(sessions, target).then(begin, (e2) => {
+      console.log(`[evio-local] BR: map ${target} failed to load (${e2 && e2.message}) \u2014 staying on ${match.mapTitle}`);
+      begin();
+    });
+  }
+  function brBeginWaiting(sessions, reload) {
+    const B3 = match.br;
+    if (reload) {
+      match.mapGeneration += 1;
+      respawnAll(sessions);
+      for (const s2 of sessions.values()) if (s2 && s2.accepted) resetSessionInputStream(s2);
+      match.reintroTicks = 120;
+    }
+    B3.loading = false;
+    match.gameMode = BR_STATE_SHIP;
+    match.timer = 999999;
+    match.roundStartTick = _live.globalTick || 0;
+    const c2 = brInitialCircle();
+    B3.zone = { sx: c2.x, sz: c2.z, ex: c2.x, ez: c2.z, sr: c2.r, er: c2.r, startTime: 0 };
+    B3.nextAnnounce = BR_ZONE_ANNOUNCE_AT;
+    B3.zoneIdx = 0;
+    _resetPickupState();
+    for (const s2 of sessions.values()) {
+      if (!s2 || !s2.accepted || !s2.playerState) continue;
+      s2._brGame = id_of(B3);
+      s2._brDropAt = null;
+      s2._brDropped = false;
+      const p2 = s2.playerState;
+      enforceModeLoadout(p2, true);
+      if (p2._ps) p2._ps.Qalaptp = 999999;
+      p2.weaponTiers = {};
+    }
+    console.log(`[evio-local] BR: game ${B3.id} \u2014 everyone on the drop ship (${match.mapTitle}), starts in ${BR_START_DELAY_TICKS / 20}s`);
+  }
+  function id_of(B3) {
+    return B3 ? B3.id : 0;
+  }
+  function brStart(sessions) {
+    const B3 = match.br, now = _live.globalTick || 0;
+    match.gameMode = 0;
+    B3.startedAt = now;
+    match.roundStartTick = now;
+    for (const s2 of sessions.values()) {
+      const p2 = s2 && s2.accepted && s2.playerState;
+      if (!p2) continue;
+      s2._brGame = B3.id;
+      if (p2._ps) p2._ps.Qalaptp = BR_START_INVINCIBLE;
+    }
+    console.log(`[evio-local] BR: game ${B3.id} started \u2014 jump off the ship!`);
+  }
+  function brLeave() {
+    match.br = null;
+    if (physics_world_default.world && physics_world_default.world.constructor) physics_world_default.world.constructor.Qknp5c4 = true;
+  }
+  function _brAnnounceZone() {
+    const B3 = match.br, z2 = B3.zone;
+    z2.sx = z2.ex;
+    z2.sz = z2.ez;
+    z2.sr = z2.er;
+    const nr3 = Math.max(BR_ZONE_MIN_RADIUS, z2.sr * BR_ZONE_LOSS);
+    const a2 = Math.random() * 2 * Math.PI, d2 = Math.sqrt(Math.random()) * Math.max(0, z2.sr - nr3);
+    z2.ex = z2.sx + Math.cos(a2) * d2;
+    z2.ez = z2.sz + Math.sin(a2) * d2;
+    z2.er = nr3;
+    B3.zoneIdx += 1;
+    z2.startTime = B3.zoneIdx * BR_ZONE_INTERVAL_TICKS;
+    B3.nextAnnounce = B3.zoneIdx * BR_ZONE_INTERVAL_TICKS + BR_ZONE_ANNOUNCE_AT;
+    console.log(`[evio-local] BR: next zone r ${nr3.toFixed(0)} at (${z2.ex.toFixed(0)}, ${z2.ez.toFixed(0)}), moves in ${((z2.startTime - (_live.globalTick - B3.startedAt)) / 20).toFixed(0)}s`);
+  }
+  function _brHurt(sessions) {
+    const B3 = match.br, el2 = (_live.globalTick || 0) - B3.startedAt;
+    const zone = brZoneAt(el2), sc2 = brShipCentre();
+    const shipHurts = sc2.ok && el2 >= BR_SHIP_DMG_AFTER_TICKS;
+    for (const s2 of sessions.values()) {
+      if (!s2 || !s2.accepted || !_brAlive(s2)) continue;
+      const p2 = s2.playerState, pos2 = p2.position;
+      if (sc2.ok && pos2.y > sc2.y + 40) {
+        applyDamage(p2, 999999, null, { victimIsBot: !!s2.isBot });
+        continue;
+      }
+      if (zone && Math.hypot(zone.x - pos2.x, zone.z - pos2.z) > zone.r) applyDamage(p2, BR_ZONE_DMG_PER_TICK, null, { victimIsBot: !!s2.isBot });
+      if (shipHurts && _brAlive(s2) && Math.hypot(pos2.x - sc2.x, pos2.y - sc2.y, pos2.z - sc2.z) < BR_SHIP_DMG_RADIUS) {
+        applyDamage(p2, BR_ZONE_DMG_PER_TICK, null, { victimIsBot: !!s2.isBot });
+      }
+    }
+  }
+  var _dropMemo = { nav: null, pts: /* @__PURE__ */ new Map() };
+  function brShipDropPoint(e2) {
+    if (_dropMemo.nav !== physics_world_default.navmesh) {
+      _dropMemo.nav = physics_world_default.navmesh;
+      _dropMemo.pts = /* @__PURE__ */ new Map();
+    }
+    const key = `${e2.x},${e2.y},${e2.z}`;
+    if (_dropMemo.pts.has(key)) return _dropMemo.pts.get(key);
+    const sc2 = brShipCentre();
+    const base = Math.atan2(e2.z - sc2.z, e2.x - sc2.x);
+    let found = physics_extracted_default.raycastWorld(physics_world_default.world, e2.x, e2.y + 0.6, e2.z, 0, -1, 0, 40, 9) ? null : { x: e2.x, y: e2.y + 0.2, z: e2.z };
+    for (let dist = 4; dist <= 40 && !found; dist += 2) {
+      for (let k2 = 0; k2 < 24 && !found; k2++) {
+        const a2 = base + (k2 % 2 ? 1 : -1) * Math.ceil(k2 / 2) * (Math.PI / 12);
+        const x2 = e2.x + Math.cos(a2) * dist, z2 = e2.z + Math.sin(a2) * dist, y2 = e2.y + 1.5;
+        const wall = physics_extracted_default.raycastWorld(physics_world_default.world, e2.x, y2, e2.z, x2 - e2.x, 0, z2 - e2.z, dist, 9);
+        if (wall) continue;
+        if (physics_extracted_default.raycastWorld(physics_world_default.world, x2, y2, z2, 0, -1, 0, 40, 9)) continue;
+        found = { x: x2, y: e2.y + 0.2, z: z2 };
+      }
+    }
+    if (!found) found = { x: e2.x + (e2.x - sc2.x) * 0.5, y: e2.y + 0.2, z: e2.z + (e2.z - sc2.z) * 0.5 };
+    _dropMemo.pts.set(key, found);
+    return found;
+  }
+  function brBotZoneGoal() {
+    const B3 = match.br;
+    if (!B3 || !B3.zone || match.gameMode !== 0) return null;
+    return { x: B3.zone.ex, z: B3.zone.ez, r: B3.zone.er };
+  }
+  var BR_BOT_PRIMARIES = [4, 336, 9, 5];
+  var _brIdle = () => [0.05, [[], [], [], [0, 0]]];
+  function brBotFrame(session, tick) {
+    const B3 = match.br, p2 = session.playerState;
+    if (!B3 || B3.loading || match.gameMode !== 0) return _brIdle();
+    if (!(p2.healthPoints > 0) || p2.deathStateTimer > 0) return null;
+    const sc2 = brShipCentre();
+    if (!session._brDropped) {
+      if (!sc2.ok) {
+        session._brDropped = true;
+        return null;
+      }
+      if (session._brDropAt == null || session._brDropGame !== B3.id) {
+        session._brDropGame = B3.id;
+        session._brDropAt = B3.startedAt + 20 + Math.floor(Math.random() * 260);
+      }
+      if (tick < session._brDropAt) return _brIdle();
+      const exits = (physics_world_default.navmesh || []).filter((n3) => n3.tag === "Bot Exits");
+      const e2 = exits.length ? exits[Math.floor(Math.random() * exits.length)] : { x: sc2.x + 30, y: sc2.y, z: sc2.z };
+      const dp2 = brShipDropPoint(e2);
+      const ps2 = p2._ps;
+      p2.position.x = dp2.x;
+      p2.position.y = dp2.y;
+      p2.position.z = dp2.z;
+      if (ps2 && ps2.Qdsukt4) {
+        ps2.Qdsukt4.x = p2.position.x;
+        ps2.Qdsukt4.y = p2.position.y;
+        ps2.Qdsukt4.z = p2.position.z;
+        ps2.Q9t2fit = true;
+      }
+      session._brDropped = true;
+      const zc2 = brBotZoneGoal() || { x: B3.zone.sx, z: B3.zone.sz, r: B3.zone.sr };
+      const a2 = Math.random() * 2 * Math.PI, d2 = Math.sqrt(Math.random()) * zc2.r * 0.6;
+      session._brGlideTo = { x: zc2.x + Math.cos(a2) * d2, z: zc2.z + Math.sin(a2) * d2 };
+      if (session._ai) {
+        session._ai.path = null;
+        session._ai.targetId = null;
+      }
+      return _brIdle();
+    }
+    if (session._brGlideTo) {
+      if (p2.grounded && p2.position.y < sc2.y - 100) {
+        session._brGlideTo = null;
+        const nid = BR_BOT_PRIMARIES[Math.floor(Math.random() * BR_BOT_PRIMARIES.length)];
+        if (!(p2.weaponList || []).some((w2) => BR_BOT_PRIMARIES.includes(w2))) {
+          _grantPickupWeapon(p2, nid, true, 1, session);
+          if (p2.pickupAmmo) p2.pickupAmmo[nid] = 999999;
+        }
+        return null;
+      }
+      const t2 = session._brGlideTo;
+      const dx = t2.x - p2.position.x, dz = t2.z - p2.position.z;
+      const desiredYaw = Math.atan2(-dx, -dz);
+      const maxStep = 220 * DEG2RAD * (TICK_MS / 1e3);
+      const dYaw = Math.max(-maxStep, Math.min(maxStep, _wrapAngle(desiredYaw - p2.yaw)));
+      const scale = typeof LOOK_SCALE === "number" && LOOK_SCALE ? LOOK_SCALE : 1;
+      const far = Math.hypot(dx, dz) > 3;
+      return [0.05, [far ? [0] : [], [], [], [dYaw / scale, 0]]];
+    }
+    return null;
+  }
+  function tickBrMatch(sessions) {
+    if (!match.br) {
+      brNewGame(sessions, true);
+      return;
+    }
+    const B3 = match.br;
+    if (B3.loading) return;
+    const now = _live.globalTick || 0;
+    match.timer -= 1;
+    const all = [...sessions.values()].filter((s2) => s2 && s2.accepted && s2.playerState && !s2.playerState._holdForPlay);
+    const humans = all.filter((s2) => !s2.isBot);
+    if (match.gameMode === BR_STATE_SHIP) {
+      for (const s2 of all) {
+        if (s2._brGame === B3.id) continue;
+        s2._brGame = B3.id;
+        enforceModeLoadout(s2.playerState, true);
+        if (s2.playerState._ps) s2.playerState._ps.Qalaptp = 999999;
+      }
+      if (!humans.length) {
+        match.timer = 999999;
+        return;
+      }
+      if (999999 - match.timer >= BR_START_DELAY_TICKS) brStart(sessions);
+      return;
+    }
+    if (match.gameMode === 0) {
+      for (const s2 of all) {
+        if (s2._brGame === B3.id) continue;
+        s2._brGame = B3.id;
+        const p2 = s2.playerState;
+        p2.healthPoints = 0;
+        p2.armorPoints = 0;
+        if (!(p2.deathStateTimer > 0)) p2.deathStateTimer = 1;
+        if (p2._ps) p2._ps.Qq7zdfv = 0;
+      }
+      const el2 = now - B3.startedAt;
+      if (el2 >= B3.nextAnnounce && B3.zone && B3.zone.er > BR_ZONE_MIN_RADIUS) _brAnnounceZone();
+      const sc2 = brShipCentre();
+      if (!B3.shipGone && sc2.ok && all.length > 1 && !all.some((s2) => s2.playerState.position.y > sc2.y - 100)) {
+        B3.shipGone = true;
+        console.log("[evio-local] BR: everyone has left the drop ship");
+      }
+      _brHurt(sessions);
+      const alive = all.filter(_brAlive);
+      if (B3.endAt == null && all.length && (alive.length <= 1 || !alive.some((s2) => !s2.isBot))) {
+        B3.endAt = now + BR_END_DELAY_TICKS;
+        B3.winners = alive.map((s2) => s2.displayName || s2.playerId);
+      }
+      if (B3.endAt != null && now >= B3.endAt) {
+        match.gameMode = ROUND_END_GAMEMODE;
+        B3.overAt = now;
+        console.log(`[evio-local] BR: game ${B3.id} over \u2014 ${B3.winners.length === 1 ? B3.winners[0] + " wins" : B3.winners.length ? B3.winners.length + " left standing" : "nobody left"}`);
+      }
+      return;
+    }
+    if (match.gameMode === ROUND_END_GAMEMODE && B3.overAt != null && now - B3.overAt >= BR_SCOREBOARD_TICKS) brNewGame(sessions, false);
+  }
   var INFECTION_ZOMBIE_SEED = [1, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
   function _infectionSend(session, type, data) {
     if (session && session.ws) safeSend(session.ws, "~4`" + JSON.stringify({ type, data }));
@@ -25599,9 +25984,11 @@ var EvioSim = (() => {
     const m2 = MODE_LOADOUTS[GAME_MODE];
     return !!(m2 && m2.disableAllWeaponSpawns);
   }
-  function enforceModeLoadout(p2) {
+  function enforceModeLoadout(p2, force) {
     const def = modeLoadoutDef();
     if (!def || !p2) return false;
+    const m2 = MODE_LOADOUTS[GAME_MODE];
+    if (m2 && m2.startOnly && !force) return false;
     const cur = Array.isArray(p2.weaponList) ? p2.weaponList : [];
     if (cur.length === def.list.length && def.list.every((w2, i2) => cur[i2] === w2)) return false;
     p2.weaponList = def.list.slice();
@@ -25957,6 +26344,7 @@ var EvioSim = (() => {
     if (!(rawDmg > 0) || !(aoe > 0)) return 0;
     const _owner = sessions && typeof sessions.get === "function" ? sessions.get(ownerSid) : null;
     const _tier = _owner && _owner.playerState ? survivalWeaponTier(_owner.playerState, weaponType) : 1;
+    rawDmg *= brDamageMult(weaponType);
     if (_tier > 1) {
       rawDmg *= Math.pow(SURVIVAL_OFFICIAL.tierDmg, _tier - 1);
       aoe *= Math.pow(SURVIVAL_OFFICIAL.tierAoe, _tier - 1);
@@ -26886,6 +27274,7 @@ var EvioSim = (() => {
     if (!ps2) return;
     ps2.Qett9p1 = 0;
     ps2.Qalaptp = SPAWN_PROTECT_TICKS > 0 ? SPAWN_PROTECT_TICKS : -1;
+    if (isBr() && match.gameMode === BR_STATE_SHIP) ps2.Qalaptp = 999999;
   }
   var FIRE_COOLDOWN_TICKS = define({
     key: "fireCooldownTicks",
@@ -27199,6 +27588,7 @@ var EvioSim = (() => {
     p2.ticksSinceKill = (p2.ticksSinceKill || 0) + 1;
     if (p2.deathStateTimer > 0) return;
     if (GAME_MODE === "survival") return;
+    if (isBr()) return;
     if (modeHasKillRegen() && p2.ticksSinceKill === REGEN_AFTER_KILL_TICKS) p2.forceRegen = true;
     const max = 1;
     const byTimer = p2.ticksSinceDamage > REGEN_DELAY && REGEN_ENABLED;
@@ -27707,7 +28097,7 @@ var EvioSim = (() => {
     const critMult = hit.headshot ? WEAPON_HEADSHOT_MULT[shooter.equippedWeaponId] || HEADSHOT_MULT : 1;
     const shooterSession = sessions.get(shooter._ownerSid);
     const zombieBite = isInfection() && shooter.equippedWeaponId === ZOMBIE_MELEE_WEAPON_ID && !victim.isZombie;
-    const damage = zombieBite ? 1e3 : baseDmg * DMG_GLOBAL_MULT * critMult * LOBBY_DAMAGE_MULT * survivalTierDmgMult(shooter, shooter.equippedWeaponId);
+    const damage = zombieBite ? 1e3 : baseDmg * DMG_GLOBAL_MULT * critMult * LOBBY_DAMAGE_MULT * survivalTierDmgMult(shooter, shooter.equippedWeaponId) * brDamageMult(shooter.equippedWeaponId);
     const victimSession = sessions.get(victim._ownerSid);
     const wdef = (WEAPON_DB && (WEAPON_DB.dataById || WEAPON_DB))[shooter.equippedWeaponId] || {};
     let topKills = 0, alive = 0;
@@ -28141,7 +28531,14 @@ var EvioSim = (() => {
     const nodes = graph.nodes;
     if (!nodes.length) return null;
     const grounded = nodes.filter((n3) => n3.tag === "Ground");
-    const pool = grounded.length ? grounded : nodes;
+    let pool = grounded.length ? grounded : nodes;
+    const zc2 = isBr() ? brBotZoneGoal() : null;
+    if (zc2) {
+      const inside = pool.filter((n3) => n3.tag !== "Bot Party" && n3.tag !== "Bot Exits" && Math.hypot(n3.x - zc2.x, n3.z - zc2.z) < zc2.r * 0.8);
+      if (inside.length) pool = inside;
+      else pool = pool.filter((n3) => n3.tag !== "Bot Party" && n3.tag !== "Bot Exits").sort((a2, b2) => Math.hypot(a2.x - zc2.x, a2.z - zc2.z) - Math.hypot(b2.x - zc2.x, b2.z - zc2.z)).slice(0, 5);
+      if (!pool.length) pool = grounded.length ? grounded : nodes;
+    }
     return pool[Math.floor(Math.random() * pool.length)];
   }
   var BOT_ENGAGE_DIST = 60;
@@ -28297,6 +28694,14 @@ var EvioSim = (() => {
       ai3._stuckRefPos = null;
     }
     const ARRIVE_DIST = 2.5;
+    if (isBr() && ai3.path && ai3.path.length) {
+      const zc2 = brBotZoneGoal(), goal = ai3.path[ai3.path.length - 1];
+      if (zc2 && Math.hypot(goal.x - zc2.x, goal.z - zc2.z) > zc2.r && !(globalTick < (ai3._brReplanTick || 0))) {
+        ai3.path = null;
+        ai3.nextRepathTick = 0;
+        ai3._brReplanTick = globalTick + 100;
+      }
+    }
     if (!ai3.path || !ai3.path.length) {
       if (globalTick < (ai3.nextRepathTick || 0)) return { held: [], pressed: [], lookDelta: [0, 0] };
       const goal = _pickWanderGoal(graph);
@@ -28802,7 +29207,7 @@ var EvioSim = (() => {
         if (p2.deathStateTimer > SURVIVAL_BLEEDOUT_TICKS) s2.survivalOut = true;
       } else if (GAME_MODE === "survival" && s2.isSurvivalBot) {
         survivalBotDeathTick(s2, p2);
-      } else if (isSubRoundMode()) {
+      } else if (isSubRoundMode() || isBr()) {
       } else if (p2.deathStateTimer > RESPAWN_TICKS) {
         respawnPlayerNow(p2);
       }
@@ -29574,6 +29979,15 @@ var EvioSim = (() => {
       Qwhlcfo: serverTick,
       Qsvkg5s: physics_world_default.gameSettings
     };
+    const _brCfg = isBr() ? BR_MOVE_CFG : void 0;
+    if (_brCfg) {
+      gs2.Qbu40n9 = match.gameMode;
+      const sc2 = brShipCentre();
+      gs2.Qr2kqt4 = sc2.x;
+      gs2.Qr2kqt5 = sc2.y;
+      gs2.Qr2kqt6 = sc2.z;
+    }
+    const _wasGrounded = !!ps2.Q9t2fit;
     {
       const curHeld = playerState._curHeldScratch || (playerState._curHeldScratch = /* @__PURE__ */ new Set());
       const newlyPressed = playerState._newlyPressedScratch || (playerState._newlyPressedScratch = /* @__PURE__ */ new Set());
@@ -29629,17 +30043,19 @@ var EvioSim = (() => {
           return [f2[0], [p2[0] || [], p2[1] || [], p2[2] || []]];
         });
         const _t0 = Date.now();
-        physics_extracted_default.tickMovementSubFrames(physics_world_default.gameSettings, ps2, sfNoLook, physics_world_default.world, gs2, void 0, WEAPON_DB);
+        physics_extracted_default.tickMovementSubFrames(physics_world_default.gameSettings, ps2, sfNoLook, physics_world_default.world, gs2, _brCfg, WEAPON_DB);
         _addSimSubTiming("tickMovement", Date.now() - _t0);
       } else {
         const rawFrames = physics_extracted_default.makeRawFrames([{ held: curHeld, pressed: newlyPressed }]);
         const _t0 = Date.now();
-        physics_extracted_default.tickMovement(physics_world_default.gameSettings, ps2, rawFrames, physics_world_default.world, gs2, void 0, WEAPON_DB);
+        physics_extracted_default.tickMovement(physics_world_default.gameSettings, ps2, rawFrames, physics_world_default.world, gs2, _brCfg, WEAPON_DB);
         _addSimSubTiming("tickMovement", Date.now() - _t0);
       }
       if (!modeDisablesMapTeleporters()) {
-        applyMapTeleporters(ps2, physics_world_default.teleporters, serverTick, match.teleporterUseTicks);
+        applyMapTeleporters(ps2, physics_world_default.teleporters, serverTick, match.teleporterUseTicks, isBr());
       }
+      if (_brCfg) physics_extracted_default.updateCanUseGlideNow(gs2, ps2, _wasGrounded, _brCfg, WEAPON_DB);
+      else ps2.Qf62txz = false;
       processWeaponSwitch(playerState, curHeld, newlyPressed);
       if (Number.isFinite(playerState.equippedWeaponId)) ps2.Qslw9vf = playerState.equippedWeaponId;
       playerState.justUsedActiveAbility = false;
@@ -30788,6 +31204,7 @@ var EvioSim = (() => {
         204,
         playerState.defuseTimer | 0
       ] : [],
+      ...isBr() ? [205, !!_psOf(playerState).Qf62txz] : [],
       // 207 isThirdPerson: kept FALSE. (isThirdPerson would push a DEAD player into the spectator branch
       // (:53201) instead of the alive=4 killcam else-branch, and is meant for a manual 3rd-person toggle.)
       207,
@@ -30918,9 +31335,17 @@ var EvioSim = (() => {
       }
     }
     if (isSubRoundMode()) body.push(297, match.gameMode === MATCH_STATE_WAITING ? match.gameStartsIn | 0 : 0);
-    trailer(298, match.gameMode === MATCH_STATE_WAITING ? 999999 : match.roundStartTick);
+    trailer(298, match.gameMode === MATCH_STATE_WAITING || isBr() && (!match.br || match.br.startedAt == null) ? 999999 : isBr() ? match.br.startedAt : match.roundStartTick);
+    if (isBr() && match.br && match.br.zone) {
+      const z2 = match.br.zone;
+      body.push(299, z2.sx, 300, z2.sz, 301, z2.ex, 302, z2.ez, 303, z2.sr, 304, z2.er, 305, z2.startTime | 0);
+    }
     trailer(306, GAME_MODE === "survival" && survivalState.activeSpecialWave ? survivalState.activeSpecialWave.name : null);
     if (match.teleporterUseTicks.length) trailer(308, match.teleporterUseTicks);
+    if (isBr()) {
+      const sc2 = brShipCentre();
+      body.push(309, sc2.x, 310, sc2.y, 311, sc2.z);
+    }
     if (isCtf()) {
       if (!match.ctf) resetCtf();
       const f1 = match.ctf[1], f2 = match.ctf[2], st2 = ctfStands();
@@ -31422,6 +31847,7 @@ ${match.mapThumbUrl || ""}`;
     return get("gameMode") === "survival";
   }
   function roundTicksForMode() {
+    if (get("gameMode") === "last_man_standing") return 999999;
     return _isSurvivalMode() ? SURVIVAL_ROUND_TICKS : ROUND_TICKS;
   }
   function intermissionTicksForMode() {
@@ -31495,6 +31921,7 @@ ${match.mapThumbUrl || ""}`;
       pickupPoints: loaded.pickupPoints,
       objectivePoints: loaded.objectivePoints,
       bombSites: loaded.bombSites,
+      brCircle: loaded.brCircle,
       vertices: loaded.vertices,
       indices: loaded.indices,
       groupIds: loaded.groupIds,
@@ -31606,6 +32033,11 @@ ${match.mapThumbUrl || ""}`;
     if (!ROUNDS_ENABLED) return;
     if (isSubRoundMode()) {
       tickLtsMatch(sessions);
+      _tickPeerReintro(sessions);
+      return;
+    }
+    if (isBr()) {
+      tickBrMatch(sessions);
       _tickPeerReintro(sessions);
       return;
     }
@@ -31969,7 +32401,7 @@ ${match.mapThumbUrl || ""}`;
     key: "gameMode",
     env: "EVIO_GAME_MODE",
     type: "enum",
-    choices: ["deathmatch", "survival", "sniper_shotgun", "swords", "team_deathmatch", "infection", "last_team_standing", "capture_the_flag", "search_and_destroy"],
+    choices: ["deathmatch", "survival", "sniper_shotgun", "swords", "team_deathmatch", "infection", "last_team_standing", "capture_the_flag", "search_and_destroy", "last_man_standing"],
     def: "deathmatch",
     category: "Survival",
     label: "Game mode",
@@ -31979,6 +32411,10 @@ ${match.mapThumbUrl || ""}`;
     if (v2 === "survival") set("botDamageMult", 0.2, "survival-mode-default");
     swapPlainPoolBotsForMode();
     if ((v2 === "last_team_standing" || v2 === "search_and_destroy") && typeof match !== "undefined") match.sub = NaN;
+    if (typeof match !== "undefined") {
+      if (v2 === "last_man_standing") match.br = null;
+      else if (match.br) brLeave();
+    }
   });
   resetMatchTimer();
   var SURVIVAL_WAVE_TICKS = define({
@@ -32354,6 +32790,10 @@ ${match.mapThumbUrl || ""}`;
     SURVIVAL_ARMOR_KIT_AMOUNT = v2;
   });
   function _rollPickupItem() {
+    if (isBr()) {
+      if (Math.random() >= BR_ITEM_CHANCE) return SURVIVAL_ITEM_INDEX.NONE;
+      return Math.random() < 0.6 ? SURVIVAL_ITEM_INDEX.HEALTH : SURVIVAL_ITEM_INDEX.ARMOR;
+    }
     if (GAME_MODE !== "survival") return SURVIVAL_ITEM_INDEX.NONE;
     if (Math.random() >= SURVIVAL_ITEM_CHANCE) return SURVIVAL_ITEM_INDEX.NONE;
     return Math.random() < 0.6 ? SURVIVAL_ITEM_INDEX.HEALTH : SURVIVAL_ITEM_INDEX.ARMOR;
@@ -32513,7 +32953,7 @@ ${match.mapThumbUrl || ""}`;
     applySurvivalWaveLoadout(s2, wave);
   }
   function survivalWeaponTier(p2, nid) {
-    if (GAME_MODE !== "survival" && GAME_MODE !== "infection" || !p2 || !p2.weaponTiers) return 1;
+    if (GAME_MODE !== "survival" && GAME_MODE !== "infection" && !isBr() || !p2 || !p2.weaponTiers) return 1;
     return Math.max(1, p2.weaponTiers[nid] | 0);
   }
   function survivalTierDmgMult(p2, nid) {
@@ -33714,6 +34154,10 @@ ${match.mapThumbUrl || ""}`;
       const ai3 = session._ai;
       const dtSeconds = TICK_MS / 1e3;
       const curve = curveForLevel(session.botLevel);
+      if (isBr()) {
+        const f2 = brBotFrame(session, tick);
+        if (f2) return f2;
+      }
       if (BOT_SIM_LATENCY_MS > 0) {
         const latencyTicks = _botSimLatencyTicks();
         session.playerState._viewServerTick = tick - latencyTicks;

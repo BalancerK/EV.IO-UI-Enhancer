@@ -38,6 +38,7 @@ const MODES = [
   { id: 'last_team_standing', label: 'Last Team Standing' },
   { id: 'capture_the_flag', label: 'Capture the Flag' },
   { id: 'search_and_destroy', label: 'Search and Destroy' },
+  { id: 'last_man_standing', label: 'Battle Royale' },
   { id: 'swords', label: 'Swords' },
   { id: 'sniper_shotgun', label: 'Sniper Shotgun' },
   { id: 'survival', label: 'Survival' },
@@ -58,6 +59,7 @@ const META = {
   ltsSubRounds: ['match', B, ['last_team_standing']], ltsRoundTicks: ['match', B, ['last_team_standing']],
   ctfFlagsToWin: ['match', B, ['capture_the_flag']],
   sndSubRounds: ['match', B, ['search_and_destroy']], sndRoundTicks: ['match', B, ['search_and_destroy']], sndBombTicks: ['match', B, ['search_and_destroy']],
+  brItemChance: ['match', B, ['last_man_standing']],
 
   // ── Survival internals (the rest of the Survival category is basic, see survivalKey) ──────
   survivalBotRemovalGraceTicks: ['match', A, ['survival']],
