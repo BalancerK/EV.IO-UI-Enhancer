@@ -1,89 +1,97 @@
 # EV.IO UI Enhancer
 
-A Chrome extension for [ev.io](https://ev.io) that adds a proper lobby browser and
-player-hosted multiplayer — host a real match straight from your browser, peer-to-peer,
-no separate server process required, and join other players' lobbies the same way you'd
-join an official one.
+A Chrome extension for [ev.io](https://ev.io) that adds a full lobby browser and custom lobbies:
+host a real match straight from your browser, peer-to-peer, with every official game mode, and
+join other players' lobbies the same way you join an official room.
 
-This is a research/hobby project, not an official ev.io product and not affiliated with
-ev.io or its operator. It's meant for private play with people you know — see
-[Scope and disclaimer](#scope-and-disclaimer).
+This is a research/hobby project, not an official ev.io product and not affiliated with ev.io or
+its operator. See [Scope and disclaimer](#scope-and-disclaimer).
 
-## What's actually in here
+## What it does
 
-- **A lobby browser** that merges the official server list with player-hosted "Custom"
-  lobbies in one UI, with live player counts and one-click join.
-- **Host a Lobby**: runs a full server-authoritative simulation (ported from
-  [EV.IO-Custom-Server](https://github.com/BalancerK/EV.IO-Custom-Server) — same physics,
-  weapons, bots, scoring, netcode) directly in the extension's own service worker. Other
-  players connect to it peer-to-peer over WebRTC — your browser *is* the server for the
-  match, no VPS or Node process needed on your end.
-- **Join by link**: starting a lobby gives you a direct `?evioCustom=<code>` link — share
-  it and whoever opens it joins straight in, public or private, without hunting through a
-  list.
-- **A quick-admin panel** next to the hosting UI: live map switching, round length, damage
-  multiplier, bot count/level/behavior toggles, announcements, and match controls (restart
-  round, heal all, add time, etc.) — the same levers the full admin dashboard exposes, for
-  the things you'd actually want to change mid-match.
-- **Test maps**: *Load test map…* in quick admin (or the dashboard's Map tab) plays any
-  `.evmap` from your computer, for example one exported from
-  [EV.IO Map Editor](https://balancerk.github.io/EV.IO-MAP-EDITOR/), with everyone in your
-  lobby. Players' extensions download it from you over the lobby connection, so nothing is
-  uploaded anywhere. It stays in memory only: not cached, not added to the map list, and gone
-  once you load another map.
-- **The same bots** as the Node server: a skill-curve difficulty model, pathfinding,
-  grenades/abilities, and simulated reaction time — not an instant, unfair read of the true
-  game state.
+- **One lobby list.** Official rooms and custom lobbies together, each row in the same shape:
+  `[region] [game mode] [lobby name] [players] [ping]`, with custom lobbies marked
+  **[Custom]**. Hover the player count to see who is playing, who is still on the click-to-play
+  screen, and how many bots are in. Click a row to join.
+- **Host a lobby.** Runs a full server-authoritative match (ported from
+  [EV.IO-Custom-Server](https://github.com/BalancerK/EV.IO-Custom-Server): the same physics,
+  weapons, bots, scoring and netcode) inside the extension itself. Other players connect to you
+  peer-to-peer over WebRTC; your browser is the server, nothing else to install.
+- **Every official game mode**: Deathmatch, Team Deathmatch, Infection, Last Team Standing,
+  Capture the Flag, Search and Destroy, Battle Royale, Swords, Sniper Shotgun and Survival — built
+  from the game's own mode rules and checked against recorded official rooms.
+- **Join by link.** Starting a lobby gives you a `?evioCustom=<code>` link; anyone who opens it
+  joins straight in, public or private.
+- **Quick admin** next to the hosting panel: game mode and its own settings, map (any official or
+  community map), round length, damage, bots (count, level, behaviour), announcements, and match
+  controls (restart round, heal all, add time...). The full dashboard has every setting.
+- **Test maps.** *Load test map…* plays any `.evmap` from your computer (for example one made in
+  [EV.IO Map Editor](https://balancerk.github.io/EV.IO-MAP-EDITOR/)) with everyone in your lobby.
+  Their extensions download it from you over the lobby connection; nothing is uploaded anywhere.
+- **Bots** with a skill curve, pathfinding, grenades and abilities, sword tactics and a simulated
+  reaction time, so they play like people rather than reading the true game state.
+- **Faster loading.** Optionally keeps ev.io's static game files (maps, pictures, sounds) on your
+  computer and checks them for updates in the background.
+- **Safe mode.** If ev.io updates its game and the extension does not recognise the new version,
+  it stays out of the way and the official game works exactly as without it.
 
 ## Installing
 
-This isn't published on the Chrome Web Store, so it loads as an unpacked extension:
+**Chrome Web Store:** install *EV.IO UI Enhancer* from the store, then open [ev.io](https://ev.io).
+
+**From source** (unpacked):
 
 1. Download or clone this repo.
-2. Go to `chrome://extensions`, enable **Developer mode** (top right).
-3. Click **Load unpacked** and select this folder.
-4. Open [ev.io](https://ev.io) — the **Lobbies** button and **Custom Lobby** button
-   (next to the usual lobby controls) are added automatically.
+2. Open `chrome://extensions` and turn on **Developer mode** (top right).
+3. Click **Load unpacked** and pick this folder.
+4. Open [ev.io](https://ev.io): the **Lobbies** and **Custom Lobby** buttons appear in the top bar.
 
-## Hosting and joining
+## Using it
 
-Click **Custom Lobby** → give your lobby a name → **Start Hosting**. A **Copy Link** and
-**Join Lobby** button appear once it's live — share the link with whoever you want to
-play with, or click **Join Lobby** yourself to play in your own match. Anyone who opens
-the link (or finds your lobby in the **Custom** tab of the lobby browser) connects
-directly to your browser over WebRTC.
+- **Lobbies** opens the lobby list. **Refresh** re-reads official rooms and custom lobbies.
+- **Custom Lobby** → give your lobby a name → **Start Hosting**. **Copy Link** and
+  **Join Lobby** appear once it is live. Your lobby shows in everyone's lobby list with your
+  game mode, map, region and players.
+- **Settings** (the game's own Settings menu) has an **EV.IO UI Enhancer** section: the
+  signaling server used to find and host custom lobbies (only change it if you run your own —
+  see EV.IO-Custom-Server's `netlib-signaling/`), and the game-file cache switch.
 
-The signaling server (just for the initial peer handshake — it never sees game traffic)
-defaults to a server we run, configurable in the Custom tab if you'd rather self-host your
-own (see EV.IO-Custom-Server's own `netlib-signaling/` for that).
+The signaling server only introduces players to each other (and holds each custom lobby's
+listing); game traffic goes directly between players.
 
 ## How it works
 
-- `background.js` — the service worker. Owns the hosting/joining state, relays WebRTC
-  traffic to/from an offscreen document (real `RTCPeerConnection` doesn't exist in a
-  service worker, so that part has to live in a hidden page — see `offscreen.js`), and
-  boots the simulation (`sim/`) when you start hosting.
-- `content.js` — builds the Lobbies/Host-a-Lobby/quick-admin UI injected into the ev.io
-  page itself.
-- `page-socket-hook.js` — intercepts the game client's own WebSocket at the page level so
-  a hosted/joined match can be routed through the extension instead of (or alongside) the
-  official server, and bridges account identity/skin data into the local simulation.
-- `sim/` — the actual game simulation, ported from
-  [EV.IO-Custom-Server](https://github.com/BalancerK/EV.IO-Custom-Server)'s own
-  `local_ws_server.js` and friends, bundled for the browser (see `sim/README.md` for the
-  porting details and how to rebuild `sim/bundle.js` after a change).
-- `netlib-client.js` — a vendored WebRTC/signaling client ([Poki's
-  netlib](https://github.com/proofnetworks/netlib), ISC license — see
-  `NETLIB-LICENSE.txt`), used for the peer-to-peer connection itself.
+- `background.js` — the service worker: hosting/joining state, the lobby listing it publishes
+  while you host, and the game simulation (`sim/bundle.js`) when you host.
+- `offscreen.js` — a hidden page that owns the real WebRTC connections (a service worker has no
+  `RTCPeerConnection`).
+- `content.js` — the lobby list, hosting panel, quick admin and the Settings-menu section,
+  injected into the ev.io page.
+- `page-socket-hook.js` — routes the game's own connection to a custom lobby when you join one,
+  bridges your account name/skin/loadout into it, and keeps the safe-mode checks.
+- `admin.html` / `admin.js` — the full settings dashboard for the lobby you host.
+- `sim/` — the simulation, ported from EV.IO-Custom-Server and bundled for the browser
+  (`sim/README.md` covers the porting and how to rebuild `sim/bundle.js`).
+- `netlib-client.js` — vendored WebRTC/signaling client ([netlib](https://github.com/proofnetworks/netlib),
+  ISC — see `NETLIB-LICENSE.txt`).
+
+## Building a store package
+
+```bash
+node tools/package.mjs
+```
+
+writes `dist/ev-io-ui-enhancer-<version>.zip` with only what the extension loads at runtime
+(the version comes from `manifest.json`). Store listing text, permission justifications and the
+privacy policy are in [`store/`](store/); changes per version in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Scope and disclaimer
 
-Built by reverse-engineering the public ev.io client and porting its own extracted
-movement/combat logic, the same way EV.IO-Custom-Server was. Not affiliated with, endorsed
-by, or officially connected to ev.io or its operator in any way. Intended for private,
-casual play with people you know, not for impersonating or disrupting the official game.
+Built by reverse-engineering the public ev.io client and porting its own movement/combat logic.
+Not affiliated with, endorsed by, or officially connected to ev.io or its operator. Intended for
+playing with people you choose, not for impersonating or disrupting the official game.
 
 ## License
 
-MIT — see [LICENSE](LICENSE). `netlib-client.js` is separately licensed (ISC, Poki B.V.) —
-see [NETLIB-LICENSE.txt](NETLIB-LICENSE.txt).
+MIT — see [LICENSE](LICENSE). `netlib-client.js` is separately licensed (ISC, Poki B.V.) — see
+[NETLIB-LICENSE.txt](NETLIB-LICENSE.txt).
