@@ -25568,6 +25568,39 @@ var EvioSim = (() => {
   function isBr() {
     return get("gameMode") === "last_man_standing";
   }
+  var LOBBY_REGION = define({
+    key: "lobbyRegion",
+    env: "EVIO_LOBBY_REGION",
+    type: "string",
+    def: "",
+    category: "Netcode",
+    label: "Lobby list region",
+    desc: "Region shown for this server in the lobby list (atl, fra, sin, gru, lax). Empty = the nearest official region, measured at startup."
+  }, (v2) => {
+    LOBBY_REGION = v2;
+  });
+  var _lobbyRegionAuto = "";
+  function lobbyListing(regionOverride) {
+    const players = [];
+    let bots = 0;
+    const ss2 = _live.sessions;
+    if (ss2) for (const s2 of ss2.values()) {
+      if (!s2 || !s2.accepted || !s2.playerState) continue;
+      if (s2.isBot) {
+        bots++;
+        continue;
+      }
+      if (players.length < 24) players.push([String(s2.displayName || "Player").slice(0, 24), s2.playerState._holdForPlay ? 0 : 1]);
+    }
+    return {
+      mode: get("gameMode"),
+      map: String(match.mapTitle || physics_world_default.activeMapName || "").slice(0, 32),
+      region: regionOverride || LOBBY_REGION || _lobbyRegionAuto || "",
+      p: players,
+      bots,
+      max: typeof MAX_PLAYERS === "number" ? MAX_PLAYERS : void 0
+    };
+  }
   var BR_DEFAULT_BUILD = Object.freeze([0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
   var BR_ITEM_ABILITY = { 2: 0, 3: 1, 4: 2, 5: 8, 6: 9, 7: 10, 8: 13, 9: 14, 10: 15 };
   var BR_ITEM_NAMES = { 2: "Teleport", 3: "Jump", 4: "Sprint", 5: "HE Grenade", 6: "Smoke Grenade", 7: "Flash Grenade", 8: "Sticky Grenade", 9: "Mine", 10: "Trip Mine" };
@@ -34966,6 +34999,8 @@ ${match.mapThumbUrl || ""}`;
     // exposed here instead for background.js's admin-dashboard message handler.
     settings: settings_exports,
     getHandleConnection: () => _live.handleConnection,
+    // The lobby list entry for a browser-hosted lobby (background.js pushes it to the offscreen host).
+    lobbyListing,
     serverReady: () => _live.readyPromise,
     // Graceful shutdown (SIGTERM drain) — exported for test_graceful_shutdown.js.
     beginGracefulShutdown,

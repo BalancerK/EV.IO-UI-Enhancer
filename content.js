@@ -246,6 +246,14 @@ window.addEventListener('load', () => {
     justify-content: space-between;
     align-items: baseline;
 }
+.ev-custom-tag {
+    color: #ffcf5c;
+    font-weight: 600;
+}
+.ev-custom-name {
+    opacity: 0.9;
+}
+#ev-settings-section .ev-field-hint { font-size: 12px; opacity: 0.7; }
 .ev-lobby-name {
     font-weight: 600;
     font-size: 19px;
@@ -868,7 +876,13 @@ window.addEventListener('load', () => {
         if (el) el.textContent = msg || '';
     }
 
+    // Custom lobbies now sit in the one lobby list (renderLobbyList); this only refreshes it.
     function renderCustomLobbyList() {
+        CUSTOM_LOBBIES.forEach((l) => setCustomCounts(l));
+        measureCustomPings();
+        renderLobbyList();
+    }
+    function _oldRenderCustomLobbyList() {
         const list = document.getElementById('ev-custom-lobbies-list');
         if (!list) return;
         list.innerHTML = '';
@@ -913,6 +927,49 @@ window.addEventListener('load', () => {
             row.appendChild(name);
             list.appendChild(row);
         });
+    }
+
+    // A custom lobby's live listing (customData, published by the server every few seconds):
+    // { mode, map, region, p: [[name, playing]], bots, max, dedicated, hostName }.
+    const customId = (lobby) => 'custom:' + lobby.code;
+    function setCustomCounts(lobby) {
+        const cd = lobby.customData || {};
+        if (!Array.isArray(cd.p)) { PLAYER_COUNTS[customId(lobby)] = { state: 'error', at: Date.now(), error: 'this server is too old to report its players' }; return; }
+        const humans = cd.p.map((x) => ({ name: typeof x[0] === 'string' && x[0] ? x[0] : 'Unknown', playing: !!x[1] }))
+            .sort((a, b) => (b.playing - a.playing) || a.name.localeCompare(b.name));
+        PLAYER_COUNTS[customId(lobby)] = {
+            state: 'ok', at: Date.now(), players: humans.length,
+            playing: humans.filter((h) => h.playing).length, waiting: humans.filter((h) => !h.playing).length,
+            bots: cd.bots | 0, humans,
+        };
+    }
+    // Ping: a dedicated server (the VPS) runs next to the signaling server, so time a request to
+    // it; a lobby hosted in someone's browser can only be estimated from its region.
+    const CUSTOM_PING = {};   // signaling host -> ms | null
+    let customPingAt = 0;
+    async function measureCustomPings() {
+        if (Date.now() - customPingAt < 30000) return;
+        customPingAt = Date.now();
+        const stored = await chrome.storage.local.get(['evioSignalingUrl']).catch(() => ({}));
+        const url = (stored && stored.evioSignalingUrl) || DEFAULT_SIGNALING_URL;
+        let host;
+        try { host = new URL(url.replace(/^ws/, 'http')).origin; } catch (e) { return; }
+        try {
+            await fetch(host + '/', { mode: 'no-cors', cache: 'no-store' });
+            const t0 = performance.now();
+            await fetch(host + '/', { mode: 'no-cors', cache: 'no-store' });
+            CUSTOM_PING.dedicated = Math.round(performance.now() - t0);
+        } catch (e) { CUSTOM_PING.dedicated = null; }
+        renderLobbyList();
+    }
+    function customLobbyPing(lobby) {
+        const cd = lobby.customData || {};
+        if (cd.dedicated) return { ms: CUSTOM_PING.dedicated, estimate: false };
+        return { ms: REGION_LATENCY[cd.region], estimate: true };
+    }
+    function joinCustomLobby(lobby) {
+        if (customLobbiesOff()) { showSafeModeNotice(true); return; }
+        window.location.href = `${location.origin}/?evioCustom=${encodeURIComponent(lobby.code)}`;
     }
 
     // --- hosting settings (persisted via chrome.storage.local, read/written in background.js) ---
@@ -1026,7 +1083,10 @@ window.addEventListener('load', () => {
         const isPublic = isPublicEl ? isPublicEl.checked : true;
 
         setHostStatus('Starting…', false);
-        const resp = await chrome.runtime.sendMessage({ type: 'startHosting', isPublic });
+        // Our lobby's region in the list: the nearest official region from here.
+        let region = '';
+        { let best = Infinity; for (const [r, v] of Object.entries(REGION_LATENCY)) if (typeof v === 'number' && v < best) { best = v; region = r; } }
+        const resp = await chrome.runtime.sendMessage({ type: 'startHosting', isPublic, region });
         if (!resp || !resp.ok) {
             setHostStatus((resp && resp.error) || 'Failed to start hosting.', true);
             return;
@@ -1667,6 +1727,54 @@ window.addEventListener('load', () => {
         return group;
     }
 
+    // The game's own Settings menu (#settings_module, rebuilt by the client every time it opens or
+    // resets): an "EV.IO UI Enhancer" section with the signaling server and the game-file cache.
+    function buildEnhancerSettingsSection() {
+        const wrap = document.createElement('div');
+        wrap.id = 'ev-settings-section';
+        const h = document.createElement('h4');
+        h.textContent = 'EV.IO UI Enhancer';
+        wrap.appendChild(h);
+        const group = document.createElement('div');
+        group.className = 'form-group';
+        const lab = document.createElement('label');
+        lab.setAttribute('for', 'ev-host-signaling-url');
+        lab.textContent = 'Custom lobby signaling server:';
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex;gap:8px;align-items:center;';
+        const input = document.createElement('input');
+        input.id = 'ev-host-signaling-url';
+        input.className = 'form-control';
+        input.placeholder = 'wss://your-domain/netlib/v0/signaling';
+        stopKeyPropagation(input);
+        const reset = document.createElement('button');
+        reset.type = 'button';
+        reset.className = 'btn btn-outline-warning';
+        reset.textContent = 'Default';
+        reset.addEventListener('click', () => { input.value = DEFAULT_SIGNALING_URL; saveHostingSettings(); refreshCustomLobbies(); });
+        input.addEventListener('change', () => { saveHostingSettings(); refreshCustomLobbies(); });
+        row.appendChild(input);
+        row.appendChild(reset);
+        const hint = document.createElement('small');
+        hint.className = 'form-text';
+        hint.style.opacity = '0.7';
+        hint.textContent = 'Finds and hosts custom lobbies. Only change it if you run your own netlib-signaling server.';
+        group.appendChild(lab);
+        group.appendChild(row);
+        group.appendChild(hint);
+        wrap.appendChild(group);
+        wrap.appendChild(buildAssetCacheRow());
+        return wrap;
+    }
+    function injectEnhancerSettings() {
+        const mod = document.getElementById('settings_module');
+        if (!mod || mod.querySelector('#ev-settings-section')) return;
+        const content = mod.querySelector('.module_content') || mod;
+        content.appendChild(buildEnhancerSettingsSection());
+        loadHostingSettingsIntoForm();
+    }
+    new MutationObserver(() => injectEnhancerSettings()).observe(document.documentElement, { childList: true, subtree: true });
+
     function ensureLobbyModule() {
         if (document.getElementById('ev_lobbies_module')) return;
 
@@ -1686,39 +1794,6 @@ window.addEventListener('load', () => {
         title.textContent = 'GAME LOBBIES';
         content.appendChild(title);
 
-        // ----- tab bar -----
-        const tabBar = document.createElement('div');
-        tabBar.className = 'ev-tab-bar';
-        const officialTab = document.createElement('button');
-        officialTab.type = 'button';
-        officialTab.id = 'ev-tab-official';
-        officialTab.className = 'ev-tab-btn ev-tab-active';
-        officialTab.textContent = 'Official';
-        const selfHostedTab = document.createElement('button');
-        selfHostedTab.type = 'button';
-        selfHostedTab.id = 'ev-tab-self-hosted';
-        selfHostedTab.className = 'ev-tab-btn';
-        selfHostedTab.textContent = 'Custom';
-        tabBar.appendChild(officialTab);
-        tabBar.appendChild(selfHostedTab);
-        content.appendChild(tabBar);
-
-        function selectTab(which) {
-            const officialView = document.getElementById('ev-official-view');
-            const selfHostedView = document.getElementById('ev-self-hosted-view');
-            const isOfficial = which === 'official';
-            officialTab.classList.toggle('ev-tab-active', isOfficial);
-            selfHostedTab.classList.toggle('ev-tab-active', !isOfficial);
-            if (officialView) officialView.style.display = isOfficial ? '' : 'none';
-            if (selfHostedView) selfHostedView.style.display = isOfficial ? 'none' : '';
-        }
-        officialTab.addEventListener('click', () => selectTab('official'));
-        selfHostedTab.addEventListener('click', () => selectTab('self-hosted'));
-
-        // ----- official view -----
-        const officialView = document.createElement('div');
-        officialView.id = 'ev-official-view';
-
         const toolbar = document.createElement('div');
         toolbar.className = 'ev-lobbies-toolbar';
         const refreshBtn = document.createElement('button');
@@ -1726,67 +1801,15 @@ window.addEventListener('load', () => {
         refreshBtn.id = 'ev-lobbies-refresh';
         refreshBtn.className = 'ev-btn-refresh';
         refreshBtn.textContent = 'Refresh';
-        refreshBtn.addEventListener('click', () => forceRefreshLobbies());
+        refreshBtn.addEventListener('click', () => { forceRefreshLobbies(); refreshCustomLobbies(); });
         toolbar.appendChild(refreshBtn);
 
+        // One list: official rooms and custom (player-hosted / our server) lobbies together. The
+        // signaling server and game-file cache settings live in the game's Settings menu.
         const list = document.createElement('div');
         list.id = 'ev-lobbies-list';
-
-        officialView.appendChild(toolbar);
-        officialView.appendChild(list);
-        officialView.appendChild(buildAssetCacheRow());
-        content.appendChild(officialView);
-
-        // ----- self-hosted ("Custom") view -----
-        const selfHostedView = document.createElement('div');
-        selfHostedView.id = 'ev-self-hosted-view';
-        selfHostedView.style.display = 'none';
-
-        // The signaling server setting lives here, not in the Host module — it's really a
-        // property of "how this browser reaches/discovers custom lobbies at all" (both joining
-        // and hosting go through it), which is squarely a Custom-tab concern, not something
-        // specific to the act of hosting your own.
-        const signalingGroup = document.createElement('div');
-        signalingGroup.className = 'ev-field-group';
-        const signalingLab = document.createElement('label');
-        signalingLab.className = 'ev-field-label';
-        signalingLab.textContent = 'Signaling server';
-        const signalingRow = document.createElement('div');
-        signalingRow.className = 'ev-field-row';
-        const signalingInput = document.createElement('input');
-        signalingInput.id = 'ev-host-signaling-url';
-        signalingInput.placeholder = 'wss://your-domain/netlib/v0/signaling';
-        signalingInput.className = 'ev-field-input';
-        stopKeyPropagation(signalingInput);
-        const signalingResetBtn = document.createElement('button');
-        signalingResetBtn.type = 'button';
-        signalingResetBtn.className = 'ev-btn-reset';
-        signalingResetBtn.textContent = 'Reset Default';
-        signalingResetBtn.addEventListener('click', () => {
-            signalingInput.value = DEFAULT_SIGNALING_URL;
-            saveHostingSettings();
-            refreshCustomLobbies();
-        });
-        signalingRow.appendChild(signalingInput);
-        signalingRow.appendChild(signalingResetBtn);
-        const signalingHint = document.createElement('p');
-        signalingHint.className = 'ev-field-hint';
-        signalingHint.textContent = 'Used to find and host player lobbies. Only change this if you run your own netlib-signaling deployment.';
-        signalingGroup.appendChild(signalingLab);
-        signalingGroup.appendChild(signalingRow);
-        signalingGroup.appendChild(signalingHint);
-        signalingInput.addEventListener('change', () => { saveHostingSettings(); refreshCustomLobbies(); });
-
-        const customStatus = document.createElement('div');
-        customStatus.id = 'ev-custom-lobbies-status';
-
-        const customList = document.createElement('div');
-        customList.id = 'ev-custom-lobbies-list';
-
-        selfHostedView.appendChild(signalingGroup);
-        selfHostedView.appendChild(customStatus);
-        selfHostedView.appendChild(customList);
-        content.appendChild(selfHostedView);
+        content.appendChild(toolbar);
+        content.appendChild(list);
 
         mod.appendChild(close);
         mod.appendChild(content);
@@ -2130,12 +2153,15 @@ window.addEventListener('load', () => {
     hidePlayersCard();   // its anchor badge is about to be replaced
     list.innerHTML = '';
 
-    if (!Array.isArray(LOBBIES) || !LOBBIES.length) {
+    const customRows = (customLobbiesOff() ? [] : CUSTOM_LOBBIES).map((l) => ({
+        custom: l, id: 'custom:' + l.code, gamemode: (l.customData && l.customData.mode) || '', region: (l.customData && l.customData.region) || '',
+    }));
+    if ((!Array.isArray(LOBBIES) || !LOBBIES.length) && !customRows.length) {
         setStatus(lobbiesLoading ? 'Loading lobbies…' : lobbyListMessage);
         return;
     }
 
-    const sorted = [...LOBBIES].sort((a, b) => {
+    const sorted = [...(Array.isArray(LOBBIES) ? LOBBIES : []), ...customRows].sort((a, b) => {
         const gmA = prettyGamemode(a.gamemode).toLowerCase();
         const gmB = prettyGamemode(b.gamemode).toLowerCase();
         if (gmA < gmB) return -1;
@@ -2157,21 +2183,39 @@ window.addEventListener('load', () => {
 
         const name = document.createElement('div');
         name.className = 'ev-lobby-name';
-        name.textContent = `[${prettyRegion(lobby.region)}] ${prettyGamemode(lobby.gamemode)}`;
+        const cl = lobby.custom;
+        if (cl) {
+            // [region] [mode] [Custom] [lobby name] — the same shape as an official room
+            const cd = cl.customData || {};
+            const own = cl.code === hostingLobbyCode;
+            name.appendChild(document.createTextNode(`${cd.region ? '[' + prettyRegion(cd.region) + '] ' : ''}${cd.mode ? prettyGamemode(cd.mode) + ' ' : ''}`));
+            const tag = document.createElement('span');
+            tag.className = 'ev-custom-tag';
+            tag.textContent = '[Custom]';
+            name.appendChild(tag);
+            const ln = document.createElement('span');
+            ln.className = 'ev-custom-name';
+            ln.textContent = ' ' + (cd.hostName || 'Player-hosted') + (own ? ' (yours)' : '');   // textContent: untrusted
+            name.appendChild(ln);
+            if (cd.map) name.title = cd.map;
+        } else {
+            name.textContent = `[${prettyRegion(lobby.region)}] ${prettyGamemode(lobby.gamemode)}`;
+        }
 
         // Region latency, colored by the same full/mid/low scale (low ms = green). The player
         // count beside it comes from probeLobby() below — the matchmaker reports no counts.
         const latency = document.createElement('div');
         latency.className = 'ev-lobby-latency';
 
-        const ms = REGION_LATENCY[lobby.region];
+        const cping = cl ? customLobbyPing(cl) : null;
+        const ms = cl ? cping.ms : REGION_LATENCY[lobby.region];
         if (ms === undefined) {
             latency.textContent = '… ms';
         } else if (ms === null) {
             latency.textContent = 'unreachable';
             latency.classList.add('full');
         } else {
-            latency.textContent = `${ms}ms`;
+            latency.textContent = `${cping && cping.estimate ? '~' : ''}${ms}ms`;
             if (ms >= 200) latency.classList.add('full');
             else if (ms >= 100) latency.classList.add('mid');
             else latency.classList.add('low');
@@ -2187,6 +2231,7 @@ window.addEventListener('load', () => {
         row.appendChild(main);
 
         row.addEventListener('click', () => {
+            if (cl) { joinCustomLobby(cl); return; }
             const id = lobby.id;
             if (!id) return;
             // No cleanup needed here any more — an official lobby's URL simply has no

@@ -635,6 +635,8 @@ async function joinRemoteLobby(lobbyCode, sock) {
 }
 
 function teardownHosting() {
+    if (hostListingTimer) { clearInterval(hostListingTimer); hostListingTimer = null; }
+    hostListingKey = '';
     if (hostNetwork) {
         try { sendToOffscreen({ type: 'host:leave' }); } catch (e) { /* already gone */ }
     }
@@ -675,7 +677,24 @@ function teardownHosting() {
     }
 }
 
-async function startHosting({ isPublic }) {
+// The lobby list entry for our own lobby: mode, map, region, players — pushed into the netlib
+// lobby's customData (via the offscreen host) whenever it changes, at least once a minute.
+let hostRegion = '';
+let hostListingTimer = null;
+let hostListingKey = '', hostListingAt = 0;
+async function pushHostListing(force) {
+    if (!hostNetwork) return;
+    let listing = {};
+    try { listing = sim.gameServer.lobbyListing(hostRegion) || {}; } catch (e) { return; }
+    const cfg = await getHostingConfig();
+    const customData = { app: LOBBY_APP_MARKER, hostedBy: 'extension', hostName: cfg.hostName || undefined, ...listing };
+    const key = JSON.stringify(customData);
+    if (!force && key === hostListingKey && Date.now() - hostListingAt < 60000) return;
+    hostListingKey = key; hostListingAt = Date.now();
+    try { sendToOffscreen({ type: 'host:update', customData }); } catch (e) { /* offscreen gone */ }
+}
+
+async function startHosting({ isPublic, region }) {
     if (hostNetwork) {
         return { ok: false, error: 'already hosting a lobby — stop it first' };
     }
@@ -705,6 +724,10 @@ async function startHosting({ isPublic }) {
 
         hostNetwork = true; // no real Network object on this side any more — just "are we hosting"
         hostLobbyCode = result.lobbyCode;
+        hostRegion = typeof region === 'string' ? region : '';
+        if (hostListingTimer) clearInterval(hostListingTimer);
+        hostListingTimer = setInterval(() => pushHostListing(false), 5000);
+        pushHostListing(true);
         return { ok: true, lobbyCode: result.lobbyCode };
     } catch (err) {
         return { ok: false, error: String((err && err.message) || err) };
@@ -749,7 +772,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     }
 
     if (msg.type === 'startHosting') {
-        startHosting({ isPublic: !!msg.isPublic }).then(sendResponse);
+        startHosting({ isPublic: !!msg.isPublic, region: msg.region }).then(sendResponse);
         return true;
     }
 

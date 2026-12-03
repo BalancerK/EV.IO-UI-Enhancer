@@ -183,6 +183,12 @@ port.onMessage.addListener((msg) => {
         })();
         return;
     }
+    // Our lobby's live listing (mode, players...) for the lobby list; serverPeerId stays ours.
+    if (msg.type === 'host:update') {
+        if (!hostNetwork || typeof hostNetwork.setLobbySettings !== 'function') return;
+        try { Promise.resolve(hostNetwork.setLobbySettings({ customData: { ...msg.customData, serverPeerId: hostNetwork.id } })).catch(() => {}); } catch (e) { /* ignore */ }
+        return;
+    }
     if (msg.type === 'host:send') {
         if (!hostNetwork) return;
         try { backpressureSend(hostNetwork, msg.peerId, msg.channel, fromWire(msg.data)); } catch (e) { /* peer likely already gone */ }
