@@ -24518,9 +24518,11 @@ var EvioSim = (() => {
           _grantPickupWeapon(p2, st2.weaponTypeId, !!s2.isBot, st2.tier, s2);
           if (isBr()) _brPickupSignal(s2, "0", st2.weaponTypeId);
         }
-        st2.weaponTypeId = _randomPickupWeapon();
-        st2.tier = _rollPickupTier();
-        st2.itemIndex = _rollPickupItem();
+        if (!isBr()) {
+          st2.weaponTypeId = _randomPickupWeapon();
+          st2.tier = _rollPickupTier();
+          st2.itemIndex = _rollPickupItem();
+        }
         st2.availableAtTick = isBr() ? PICKUP_HIDE_SENTINEL : tick + PICKUP_RESPAWN_TICKS;
         break;
       }
@@ -25596,6 +25598,9 @@ var EvioSim = (() => {
     if ((seed[ab] | 0) >= max) return 0;
     seed[ab] = (seed[ab] | 0) + 1;
     brSetBuild(session, seed);
+    const ps2 = session.playerState && session.playerState._ps;
+    const tf = TIMER_FIELD[ABILITY_TIMER[ab] | 0];
+    if (ps2 && tf && ab !== 1 && ab !== 2) ps2[tf] = 1;
     return seed[ab];
   }
   function _brPickupSignal(session, type, data) {
@@ -25797,9 +25802,34 @@ var EvioSim = (() => {
   }
   var BR_BOT_PRIMARIES = [4, 336, 9, 5];
   var _brIdle = () => [0.05, [[], [], [], [0, 0]]];
+  function _brSteer(p2, x2, z2, sprint) {
+    const dx = x2 - p2.position.x, dz = z2 - p2.position.z;
+    const desiredYaw = Math.atan2(-dx, -dz);
+    const maxStep = 260 * DEG2RAD * (TICK_MS / 1e3);
+    const diff = _wrapAngle(desiredYaw - p2.yaw);
+    const dYaw = Math.max(-maxStep, Math.min(maxStep, diff));
+    const scale = typeof LOOK_SCALE === "number" && LOOK_SCALE ? LOOK_SCALE : 1;
+    const go2 = Math.abs(diff) < 50 * DEG2RAD && Math.hypot(dx, dz) > 0.6;
+    const held = go2 ? sprint && match.gameMode === 0 ? [0, 7] : [0] : [];
+    return [0.05, [held, [], [], [dYaw / scale, 0]]];
+  }
+  function _brShipWander(session, tick) {
+    const p2 = session.playerState;
+    const party = (physics_world_default.navmesh || []).filter((n3) => n3.tag === "Bot Party");
+    if (!party.length) return _brIdle();
+    if (!session._brStroll || tick >= session._brStroll.until) {
+      const q2 = party[Math.floor(Math.random() * party.length)];
+      session._brStroll = { x: q2.x, z: q2.z, until: tick + 60 + Math.floor(Math.random() * 140), pause: Math.random() < 0.35 };
+    }
+    const t2 = session._brStroll;
+    if (t2.pause || Math.hypot(t2.x - p2.position.x, t2.z - p2.position.z) < 1.2) return _brIdle();
+    return _brSteer(p2, t2.x, t2.z, false);
+  }
   function brBotFrame(session, tick) {
     const B3 = match.br, p2 = session.playerState;
-    if (!B3 || B3.loading || match.gameMode !== 0) return _brIdle();
+    if (!B3 || B3.loading) return _brIdle();
+    if (match.gameMode === BR_STATE_SHIP) return _brShipWander(session, tick);
+    if (match.gameMode !== 0) return _brIdle();
     if (!(p2.healthPoints > 0) || p2.deathStateTimer > 0) return null;
     const sc2 = brShipCentre();
     if (!session._brDropped) {
@@ -25809,31 +25839,63 @@ var EvioSim = (() => {
       }
       if (session._brDropAt == null || session._brDropGame !== B3.id) {
         session._brDropGame = B3.id;
-        session._brDropAt = B3.startedAt + 20 + Math.floor(Math.random() * 260);
+        session._brDropAt = B3.startedAt + 10 + Math.floor(Math.random() * 160);
       }
-      if (tick < session._brDropAt) return _brIdle();
-      const exits = (physics_world_default.navmesh || []).filter((n3) => n3.tag === "Bot Exits");
-      const e2 = exits.length ? exits[Math.floor(Math.random() * exits.length)] : { x: sc2.x + 30, y: sc2.y, z: sc2.z };
-      const dp2 = brShipDropPoint(e2);
-      const ps2 = p2._ps;
-      p2.position.x = dp2.x;
-      p2.position.y = dp2.y;
-      p2.position.z = dp2.z;
-      if (ps2 && ps2.Qdsukt4) {
-        ps2.Qdsukt4.x = p2.position.x;
-        ps2.Qdsukt4.y = p2.position.y;
-        ps2.Qdsukt4.z = p2.position.z;
-        ps2.Q9t2fit = true;
+      if (tick < session._brDropAt) return _brShipWander(session, tick);
+      const p0 = p2.position;
+      if (!session._brExit || session._brExitGame !== B3.id) {
+        const exits = (physics_world_default.navmesh || []).filter((n3) => n3.tag === "Bot Exits");
+        let e2 = null, bd2 = Infinity;
+        for (const x2 of exits) {
+          const d2 = Math.hypot(x2.x - p0.x, x2.z - p0.z);
+          if (d2 < bd2) {
+            bd2 = d2;
+            e2 = x2;
+          }
+        }
+        if (!e2) e2 = { x: sc2.x + 30, y: sc2.y, z: sc2.z };
+        const dp2 = brShipDropPoint(e2);
+        let ox = dp2.x - e2.x, oz = dp2.z - e2.z;
+        if (Math.hypot(ox, oz) < 0.5) {
+          ox = e2.x - sc2.x;
+          oz = e2.z - sc2.z;
+        }
+        const ol2 = Math.hypot(ox, oz) || 1;
+        session._brExit = [{ x: e2.x, z: e2.z }, { x: dp2.x, z: dp2.z }, { x: dp2.x + ox / ol2 * 6, z: dp2.z + oz / ol2 * 6 }];
+        session._brExitGame = B3.id;
+        session._brExitStep = 0;
+        session._brExitSince = tick;
       }
-      session._brDropped = true;
-      const zc2 = brBotZoneGoal() || { x: B3.zone.sx, z: B3.zone.sz, r: B3.zone.sr };
-      const a2 = Math.random() * 2 * Math.PI, d2 = Math.sqrt(Math.random()) * zc2.r * 0.6;
-      session._brGlideTo = { x: zc2.x + Math.cos(a2) * d2, z: zc2.z + Math.sin(a2) * d2 };
-      if (session._ai) {
-        session._ai.path = null;
-        session._ai.targetId = null;
+      const left = p0.y < sc2.y - 3 && !p2.grounded;
+      const stuck = tick - session._brExitSince > 400;
+      if (left || stuck) {
+        if (stuck && !left) {
+          const e2 = session._brExit[0], dp2 = brShipDropPoint({ x: e2.x, y: sc2.y - 1, z: e2.z });
+          const ps2 = p2._ps;
+          p2.position.x = dp2.x;
+          p2.position.z = dp2.z;
+          if (ps2 && ps2.Qdsukt4) {
+            ps2.Qdsukt4.x = dp2.x;
+            ps2.Qdsukt4.z = dp2.z;
+            ps2.Q9t2fit = true;
+          }
+        }
+        session._brDropped = true;
+        const zc2 = brBotZoneGoal() || { x: B3.zone.sx, z: B3.zone.sz, r: B3.zone.sr };
+        const a2 = Math.random() * 2 * Math.PI, d2 = Math.sqrt(Math.random()) * zc2.r * 0.6;
+        session._brGlideTo = { x: zc2.x + Math.cos(a2) * d2, z: zc2.z + Math.sin(a2) * d2 };
+        if (session._ai) {
+          session._ai.path = null;
+          session._ai.targetId = null;
+        }
+        return _brIdle();
       }
-      return _brIdle();
+      let wp = session._brExit[Math.min(session._brExitStep, 2)];
+      if (Math.hypot(wp.x - p0.x, wp.z - p0.z) < 1.2 && session._brExitStep < 2) {
+        session._brExitStep++;
+        wp = session._brExit[session._brExitStep];
+      }
+      return _brSteer(p2, wp.x, wp.z, true);
     }
     if (session._brGlideTo) {
       if (p2.grounded && p2.position.y < sc2.y - 100) {
@@ -27324,6 +27386,7 @@ var EvioSim = (() => {
     return out;
   }
   function isIntermission() {
+    if (isBr() && match.gameMode === BR_STATE_SHIP) return false;
     return !!ROUNDS_ENABLED && match.gameMode !== 0;
   }
   function intermissionFreezeTicks() {
@@ -31323,6 +31386,7 @@ var EvioSim = (() => {
     header.set(7, playerState && playerState._holdForPlay && PLAYER_STATE_HELD === 0 || match.gameMode === MATCH_STATE_WAITING ? roundTicksForMode() : match.timer);
     header.set(8, ROUNDS_ENABLED ? match.mapGeneration : 1);
     if (isTdm()) header.set(30, TDM_KILLS_TO_WIN);
+    if (isBr()) header.set(10, match.gameMode === ROUND_END_GAMEMODE && match.br && match.br.overAt != null ? match.br.overAt : null);
     header.set(27, (physics_world_default.gameSettings && physics_world_default.gameSettings.Qbb5ka8) != null ? physics_world_default.gameSettings.Qbb5ka8 : DAMAGE_SCALE);
     header.set(26, (physics_world_default.gameSettings && physics_world_default.gameSettings.Qn0kxxb) != null ? physics_world_default.gameSettings.Qn0kxxb : GRAVITY / Math.pow(Math.max(1, Math.round(1e3 / TICK_MS)), 2));
     if (ROUNDS_ENABLED) {

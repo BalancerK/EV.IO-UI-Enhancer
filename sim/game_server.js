@@ -2072,9 +2072,13 @@ function processWeaponPickups(sessions, tick) {
         _grantPickupWeapon(p, st.weaponTypeId, !!s.isBot, st.tier, s);
         if (isBr()) _brPickupSignal(s, "0", st.weaponTypeId);   // onWpnPickup: "Picked up a Shotgun."
       }
-      st.weaponTypeId = _randomPickupWeapon();   // pre-roll the NEXT weapon this point will offer
-      st.tier = _rollPickupTier();               // and its glow tier — see buildWeaponPickupBlock
-      st.itemIndex = _rollPickupItem();          // and whether it's an item instead, next time
+      // Battle royale never refills a spot: keep what it held (just hidden) rather than re-rolling a
+      // different weapon/item onto a spot the client is about to hide.
+      if (!isBr()) {
+        st.weaponTypeId = _randomPickupWeapon();   // pre-roll the NEXT weapon this point will offer
+        st.tier = _rollPickupTier();               // and its glow tier — see buildWeaponPickupBlock
+        st.itemIndex = _rollPickupItem();          // and whether it's an item instead, next time
+      }
       // battle royale: noWeaponRespawn — a looted spot stays empty for the rest of the game
       st.availableAtTick = isBr() ? PICKUP_HIDE_SENTINEL : tick + PICKUP_RESPAWN_TICKS;
       break;   // point is now empty; no one else can take it this tick
@@ -3262,6 +3266,10 @@ function brUpgradeAbility(session, itemIndex) {
   if ((seed[ab] | 0) >= max) return 0;
   seed[ab] = (seed[ab] | 0) + 1;
   brSetBuild(session, seed);
+  // Ready to use at once: fill the ability's charge (streamed to the client on 158-165).
+  const ps = session.playerState && session.playerState._ps;
+  const tf = TIMER_FIELD[ABILITY_TIMER[ab] | 0];
+  if (ps && tf && ab !== 1 && ab !== 2) ps[tf] = 1;
   return seed[ab];
 }
 function _brPickupSignal(session, type, data) {
@@ -3444,34 +3452,80 @@ function brBotZoneGoal() {
 }
 const BR_BOT_PRIMARIES = [4, 336, 9, 5];   // the client's random-primary list (Auto Rifle, Burst Rifle, Laser Rifle, Hand Cannon)
 const _brIdle = () => [0.05, [[], [], [], [0, 0]]];
+// Walk toward (x, z): turn first, then forward (and sprint when allowed).
+function _brSteer(p, x, z, sprint) {
+  const dx = x - p.position.x, dz = z - p.position.z;
+  const desiredYaw = Math.atan2(-dx, -dz);
+  const maxStep = 260 * DEG2RAD * (TICK_MS / 1000);
+  const diff = _wrapAngle(desiredYaw - p.yaw);
+  const dYaw = Math.max(-maxStep, Math.min(maxStep, diff));
+  const scale = (typeof LOOK_SCALE === "number" && LOOK_SCALE) ? LOOK_SCALE : 1;
+  const go = Math.abs(diff) < 50 * DEG2RAD && Math.hypot(dx, dz) > 0.6;
+  const held = go ? (sprint && match.gameMode === 0 ? [0, 7] : [0]) : [];
+  return [0.05, [held, [], [], [dYaw / scale, 0]]];
+}
+// Waiting on the ship: stroll between the deck's 'Bot Party' spots, pausing now and then.
+function _brShipWander(session, tick) {
+  const p = session.playerState;
+  const party = (bpw.navmesh || []).filter((n) => n.tag === "Bot Party");
+  if (!party.length) return _brIdle();
+  if (!session._brStroll || tick >= session._brStroll.until) {
+    const q = party[Math.floor(Math.random() * party.length)];
+    session._brStroll = { x: q.x, z: q.z, until: tick + 60 + Math.floor(Math.random() * 140), pause: Math.random() < 0.35 };
+  }
+  const t = session._brStroll;
+  if (t.pause || Math.hypot(t.x - p.position.x, t.z - p.position.z) < 1.2) return _brIdle();
+  return _brSteer(p, t.x, t.z, false);
+}
 // A bot's battle royale frame while it is on the ship or dropping; null hands it to the normal AI.
 function brBotFrame(session, tick) {
   const B = match.br, p = session.playerState;
-  if (!B || B.loading || match.gameMode !== 0) return _brIdle();   // on the ship / scoreboard: stand still
+  if (!B || B.loading) return _brIdle();
+  if (match.gameMode === BR_STATE_SHIP) return _brShipWander(session, tick);   // walk about the deck
+  if (match.gameMode !== 0) return _brIdle();                                  // scoreboard
   if (!(p.healthPoints > 0) || p.deathStateTimer > 0) return null;
   const sc = brShipCentre();
   if (!session._brDropped) {
     if (!sc.ok) { session._brDropped = true; return null; }
     if (session._brDropAt == null || session._brDropGame !== B.id) {
       session._brDropGame = B.id;
-      session._brDropAt = B.startedAt + 20 + Math.floor(Math.random() * 260);   // staggered, like official
+      session._brDropAt = B.startedAt + 10 + Math.floor(Math.random() * 160);   // staggered, like official
     }
-    if (tick < session._brDropAt) return _brIdle();
-    const exits = (bpw.navmesh || []).filter((n) => n.tag === "Bot Exits");
-    const e = exits.length ? exits[Math.floor(Math.random() * exits.length)] : { x: sc.x + 30, y: sc.y, z: sc.z };
-    // Out through the door into open air (brShipDropPoint), 'grounded at the start of the tick' so
-    // the glide arms.
-    const dp = brShipDropPoint(e);
-    const ps = p._ps;
-    p.position.x = dp.x; p.position.y = dp.y; p.position.z = dp.z;
-    if (ps && ps.Qdsukt4) { ps.Qdsukt4.x = p.position.x; ps.Qdsukt4.y = p.position.y; ps.Qdsukt4.z = p.position.z; ps.Q9t2fit = true; }
-    session._brDropped = true;
-    // land somewhere inside where the zone is heading
-    const zc = brBotZoneGoal() || { x: B.zone.sx, z: B.zone.sz, r: B.zone.sr };
-    const a = Math.random() * 2 * Math.PI, d = Math.sqrt(Math.random()) * zc.r * 0.6;
-    session._brGlideTo = { x: zc.x + Math.cos(a) * d, z: zc.z + Math.sin(a) * d };
-    if (session._ai) { session._ai.path = null; session._ai.targetId = null; }
-    return _brIdle();
+    if (tick < session._brDropAt) return _brShipWander(session, tick);
+    // When the doors open: walk to the nearest exit, through it to open air, and off the edge.
+    const p0 = p.position;
+    if (!session._brExit || session._brExitGame !== B.id) {
+      const exits = (bpw.navmesh || []).filter((n) => n.tag === "Bot Exits");
+      let e = null, bd = Infinity;
+      for (const x of exits) { const d = Math.hypot(x.x - p0.x, x.z - p0.z); if (d < bd) { bd = d; e = x; } }
+      if (!e) e = { x: sc.x + 30, y: sc.y, z: sc.z };
+      const dp = brShipDropPoint(e);
+      let ox = dp.x - e.x, oz = dp.z - e.z;
+      if (Math.hypot(ox, oz) < 0.5) { ox = e.x - sc.x; oz = e.z - sc.z; }
+      const ol = Math.hypot(ox, oz) || 1;
+      session._brExit = [{ x: e.x, z: e.z }, { x: dp.x, z: dp.z }, { x: dp.x + ox / ol * 6, z: dp.z + oz / ol * 6 }];
+      session._brExitGame = B.id; session._brExitStep = 0; session._brExitSince = tick;
+    }
+    const left = p0.y < sc.y - 3 && !p.grounded;
+    const stuck = tick - session._brExitSince > 400;
+    if (left || stuck) {
+      if (stuck && !left) {
+        // could not walk out (blocked): step through the door as before
+        const e = session._brExit[0], dp = brShipDropPoint({ x: e.x, y: sc.y - 1, z: e.z });
+        const ps = p._ps;
+        p.position.x = dp.x; p.position.z = dp.z;
+        if (ps && ps.Qdsukt4) { ps.Qdsukt4.x = dp.x; ps.Qdsukt4.z = dp.z; ps.Q9t2fit = true; }
+      }
+      session._brDropped = true;
+      const zc = brBotZoneGoal() || { x: B.zone.sx, z: B.zone.sz, r: B.zone.sr };
+      const a = Math.random() * 2 * Math.PI, d = Math.sqrt(Math.random()) * zc.r * 0.6;
+      session._brGlideTo = { x: zc.x + Math.cos(a) * d, z: zc.z + Math.sin(a) * d };
+      if (session._ai) { session._ai.path = null; session._ai.targetId = null; }
+      return _brIdle();
+    }
+    let wp = session._brExit[Math.min(session._brExitStep, 2)];
+    if (Math.hypot(wp.x - p0.x, wp.z - p0.z) < 1.2 && session._brExitStep < 2) { session._brExitStep++; wp = session._brExit[session._brExitStep]; }
+    return _brSteer(p, wp.x, wp.z, true);
   }
   if (session._brGlideTo) {
     if (p.grounded && p.position.y < sc.y - 100) {
@@ -5164,6 +5218,9 @@ function buildPlayerMapBlock() {
 // The freeze is expressed through opcode 168 (Qpjho15) so the CLIENT applies the same rule to its own
 // prediction — see the emit site. 1 is enough: the test is `> 0`.
 function isIntermission() {
+  // The battle royale wait on the drop ship (matchState 4) is not an intermission: everyone walks
+  // around the ship (only jumping and sprinting are off, noJumpAndSprintWhileWaiting).
+  if (isBr() && match.gameMode === BR_STATE_SHIP) return false;
   return !!ROUNDS_ENABLED && match.gameMode !== 0;
 }
 function intermissionFreezeTicks() {
@@ -10342,6 +10399,9 @@ function buildTickBody(playerId, tick, playerState = createPlayerSimState(), pee
   // client last loaded, so bumping it at round start reloads the map for everyone.
   header.set(8, ROUNDS_ENABLED ? match.mapGeneration : 1);
   if (isTdm()) header.set(30, TDM_KILLS_TO_WIN);   // roomParams.kills2win
+  // 10 roundEndAt: the tick the battle royale ended. getTicksLeft = roundEndAt - tick drives the end
+  // screen ("Waiting for game to begin" for 400 ticks), exactly as official sends it; null otherwise.
+  if (isBr()) header.set(10, (match.gameMode === ROUND_END_GAMEMODE && match.br && match.br.overAt != null) ? match.br.overAt : null);
   // 26 Qsvkg5s.Qn0kxxb = player GRAVITY, per frame. The client's own sim reads this, so streaming it
   // is what makes the gravity setting real rather than server-only — and with reconciliation on, a
   // server-only change would desync everyone instantly. Sent every tick so a mid-match change and a
