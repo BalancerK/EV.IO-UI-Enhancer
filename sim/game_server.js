@@ -2061,11 +2061,16 @@ function processWeaponPickups(sessions, tick) {
       if (isItem) {
         if (st.itemIndex === SURVIVAL_ITEM_INDEX.HEALTH) {
           p.healthPoints = Math.min(1, p.healthPoints + SURVIVAL_HEALTH_KIT_HEAL);
-        } else {
+        } else if (st.itemIndex === SURVIVAL_ITEM_INDEX.ARMOR) {
           p.armorPoints = Math.min(1, p.armorPoints + SURVIVAL_ARMOR_KIT_AMOUNT);
+        } else {
+          const lvl = brUpgradeAbility(s, st.itemIndex);
+          console.log(`[evio-local] BR: ${s.displayName || s.playerId} picked up ${BR_ITEM_NAMES[st.itemIndex] || st.itemIndex}` + (lvl ? ` (level ${lvl})` : " (already maxed)"));
         }
+        if (isBr()) _brPickupSignal(s, "1", st.itemIndex);   // the client's onItemPickup: "Upgraded jump ability"...
       } else {
         _grantPickupWeapon(p, st.weaponTypeId, !!s.isBot, st.tier, s);
+        if (isBr()) _brPickupSignal(s, "0", st.weaponTypeId);   // onWpnPickup: "Picked up a Shotgun."
       }
       st.weaponTypeId = _randomPickupWeapon();   // pre-roll the NEXT weapon this point will offer
       st.tier = _rollPickupTier();               // and its glow tier — see buildWeaponPickupBlock
@@ -3224,6 +3229,44 @@ const BR_MAPS = ["Formation", "Baron", "Issitoq"];
 const BR_MOVE_CFG = { name: "Battle Royale", battleRoyale: true, enableGlide: true, noJumpAndSprintWhileWaiting: true,
   noHealthRegen: true, botsSpawnWithRndPrimary: true };
 function isBr() { return S.get("gameMode") === "last_man_standing"; }
+// noCustomAbilities: everyone plays the client's makeDefaultBRAbilityObject() — every ability at 0
+// except Jump at level 1 — set on every (re)spawn (PlayerState.respawn) whatever build they saved.
+const BR_DEFAULT_BUILD = Object.freeze([0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+// The client's items table (Yd.items): 0 Health Kit, 1 Armor, then the ability upgrades.
+const BR_ITEM_ABILITY = { 2: 0, 3: 1, 4: 2, 5: 8, 6: 9, 7: 10, 8: 13, 9: 14, 10: 15 };   // item -> ability id
+const BR_ITEM_NAMES = { 2: "Teleport", 3: "Jump", 4: "Sprint", 5: "HE Grenade", 6: "Smoke Grenade", 7: "Flash Grenade", 8: "Sticky Grenade", 9: "Mine", 10: "Trip Mine" };
+// Put a build on a session: stats, the physics copy, opcode 93 and a 194 bump so the bar redraws.
+function brSetBuild(session, seed) {
+  const p = session && session.playerState;
+  if (!p) return;
+  if (!session._brOwnSeedSaved) { session._brOwnSeed = session.abilitySeed || null; session._brOwnSeedSaved = true; }
+  const b = seed.slice();
+  if (p._ps && p._ps.Qz8l93a) {
+    applyWeaponStats(p._ps.Qz8l93a, b);
+    refreshMagazineCapacity(p);
+    p._ps.weaponStateArray = b;
+  }
+  session.abilitySeed = b;
+  session.buildChangeTick = _live.globalTick || 0;
+  session.loadoutDeltaSendCount = 6;
+}
+// An ability item: that ability one level up, as far as its table goes (Teleport/Jump/Sprint 5,
+// the grenades 1). Returns the new level, or 0 when it was already maxed.
+function brUpgradeAbility(session, itemIndex) {
+  const ab = BR_ITEM_ABILITY[itemIndex];
+  if (ab === undefined) return 0;
+  const seed = (Array.isArray(session.abilitySeed) && session.abilitySeed.length ? session.abilitySeed : BR_DEFAULT_BUILD).slice();
+  while (seed.length < BR_DEFAULT_BUILD.length) seed.push(0);
+  const t = ABILITY_TABLES[ab];
+  const max = t && t.keys ? t.keys.length : 1;
+  if ((seed[ab] | 0) >= max) return 0;
+  seed[ab] = (seed[ab] | 0) + 1;
+  brSetBuild(session, seed);
+  return seed[ab];
+}
+function _brPickupSignal(session, type, data) {
+  if (session && session.ws && !session.isBot) safeSend(session.ws, "~4`" + JSON.stringify({ type, data }));
+}
 // The drop ship's centre: FullGameState.create averages the map's 'Bot Party' nav nodes.
 const _shipMemo = { nav: null, v: null };
 function brShipCentre() {
@@ -3300,6 +3343,7 @@ function brBeginWaiting(sessions, reload) {
     s._brDropAt = null; s._brDropped = false;
     const p = s.playerState;
     enforceModeLoadout(p, true);   // playersSpawnWithNoGun: the sword only, every game
+    brSetBuild(s, BR_DEFAULT_BUILD);   // noCustomAbilities
     if (p._ps) p._ps.Qalaptp = 999999;
     p.weaponTiers = {};
   }
@@ -3322,6 +3366,22 @@ function brStart(sessions) {
 // Leaving the mode: put the ship back in the collision world for whatever comes next.
 function brLeave() {
   match.br = null;
+  const ss = _live.sessions;
+  if (ss) for (const s of ss.values()) {
+    if (!s || !s._brOwnSeedSaved) continue;
+    const own = s._brOwnSeed;
+    s._brOwnSeedSaved = false; s._brOwnSeed = null;
+    const seed = Array.isArray(own) && own.length ? own : (s.isBot ? s.abilitySeed : null);
+    if (s.playerState && s.playerState._ps && s.playerState._ps.Qz8l93a) {
+      const b = seed || DEFAULT_ABILITY_BUILD.slice();
+      applyWeaponStats(s.playerState._ps.Qz8l93a, b);
+      refreshMagazineCapacity(s.playerState);
+      s.playerState._ps.weaponStateArray = b;
+    }
+    s.abilitySeed = seed;
+    s.buildChangeTick = _live.globalTick || 0;
+    s.loadoutDeltaSendCount = 6;
+  }
   if (bpw.world && bpw.world.constructor) bpw.world.constructor.Qknp5c4 = true;
 }
 function _brAnnounceZone() {
@@ -3450,6 +3510,7 @@ function tickBrMatch(sessions) {
       if (s._brGame === B.id) continue;
       s._brGame = B.id;
       enforceModeLoadout(s.playerState, true);
+      brSetBuild(s, BR_DEFAULT_BUILD);
       if (s.playerState._ps) s.playerState._ps.Qalaptp = 999999;
     }
     // The countdown runs from the game's creation; with nobody real aboard it holds.
@@ -10684,6 +10745,13 @@ function handleLoadoutRpc(session, playerState, text) {
   if (typeof arr === "string") { try { arr = JSON.parse(arr); } catch (_) { arr = null; } }
   if (Array.isArray(arr) && arr.length) {
     const _prevBuild = JSON.stringify(session.abilitySeed || []);
+    if (isBr()) {
+      // noCustomAbilities: keep the battle royale build; theirs comes back when the mode changes
+      session._brOwnSeed = _sanitizeAbilitySeed(arr); session._brOwnSeedSaved = true;
+      session.buildChangeTick = _live.globalTick || 0;   // redraw the bar with the build they really have
+      session.loadoutDeltaSendCount = 6;
+      return true;
+    }
     session.abilitySeed = _sanitizeAbilitySeed(arr);
     if (JSON.stringify(session.abilitySeed) !== _prevBuild) session.buildChangeTick = _live.globalTick || 0;
     if (playerState._ps && playerState._ps.Qz8l93a) {
@@ -12080,7 +12148,10 @@ let SURVIVAL_ARMOR_KIT_AMOUNT = S.define({
 function _rollPickupItem() {
   if (isBr()) {
     if (Math.random() >= BR_ITEM_CHANCE) return SURVIVAL_ITEM_INDEX.NONE;
-    return Math.random() < 0.6 ? SURVIVAL_ITEM_INDEX.HEALTH : SURVIVAL_ITEM_INDEX.ARMOR;
+    const r = Math.random();
+    if (r < 0.4) return SURVIVAL_ITEM_INDEX.HEALTH;
+    if (r < 0.65) return SURVIVAL_ITEM_INDEX.ARMOR;
+    return 2 + Math.floor(Math.random() * 9);   // an ability upgrade (items 2-10)
   }
   if (GAME_MODE !== "survival") return SURVIVAL_ITEM_INDEX.NONE;
   if (Math.random() >= SURVIVAL_ITEM_CHANCE) return SURVIVAL_ITEM_INDEX.NONE;

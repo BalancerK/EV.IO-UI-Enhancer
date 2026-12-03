@@ -24507,11 +24507,16 @@ var EvioSim = (() => {
         if (isItem) {
           if (st2.itemIndex === SURVIVAL_ITEM_INDEX.HEALTH) {
             p2.healthPoints = Math.min(1, p2.healthPoints + SURVIVAL_HEALTH_KIT_HEAL);
-          } else {
+          } else if (st2.itemIndex === SURVIVAL_ITEM_INDEX.ARMOR) {
             p2.armorPoints = Math.min(1, p2.armorPoints + SURVIVAL_ARMOR_KIT_AMOUNT);
+          } else {
+            const lvl = brUpgradeAbility(s2, st2.itemIndex);
+            console.log(`[evio-local] BR: ${s2.displayName || s2.playerId} picked up ${BR_ITEM_NAMES[st2.itemIndex] || st2.itemIndex}` + (lvl ? ` (level ${lvl})` : " (already maxed)"));
           }
+          if (isBr()) _brPickupSignal(s2, "1", st2.itemIndex);
         } else {
           _grantPickupWeapon(p2, st2.weaponTypeId, !!s2.isBot, st2.tier, s2);
+          if (isBr()) _brPickupSignal(s2, "0", st2.weaponTypeId);
         }
         st2.weaponTypeId = _randomPickupWeapon();
         st2.tier = _rollPickupTier();
@@ -25561,6 +25566,41 @@ var EvioSim = (() => {
   function isBr() {
     return get("gameMode") === "last_man_standing";
   }
+  var BR_DEFAULT_BUILD = Object.freeze([0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  var BR_ITEM_ABILITY = { 2: 0, 3: 1, 4: 2, 5: 8, 6: 9, 7: 10, 8: 13, 9: 14, 10: 15 };
+  var BR_ITEM_NAMES = { 2: "Teleport", 3: "Jump", 4: "Sprint", 5: "HE Grenade", 6: "Smoke Grenade", 7: "Flash Grenade", 8: "Sticky Grenade", 9: "Mine", 10: "Trip Mine" };
+  function brSetBuild(session, seed) {
+    const p2 = session && session.playerState;
+    if (!p2) return;
+    if (!session._brOwnSeedSaved) {
+      session._brOwnSeed = session.abilitySeed || null;
+      session._brOwnSeedSaved = true;
+    }
+    const b2 = seed.slice();
+    if (p2._ps && p2._ps.Qz8l93a) {
+      applyWeaponStats(p2._ps.Qz8l93a, b2);
+      refreshMagazineCapacity(p2);
+      p2._ps.weaponStateArray = b2;
+    }
+    session.abilitySeed = b2;
+    session.buildChangeTick = _live.globalTick || 0;
+    session.loadoutDeltaSendCount = 6;
+  }
+  function brUpgradeAbility(session, itemIndex) {
+    const ab = BR_ITEM_ABILITY[itemIndex];
+    if (ab === void 0) return 0;
+    const seed = (Array.isArray(session.abilitySeed) && session.abilitySeed.length ? session.abilitySeed : BR_DEFAULT_BUILD).slice();
+    while (seed.length < BR_DEFAULT_BUILD.length) seed.push(0);
+    const t2 = ABILITY_TABLES[ab];
+    const max = t2 && t2.keys ? t2.keys.length : 1;
+    if ((seed[ab] | 0) >= max) return 0;
+    seed[ab] = (seed[ab] | 0) + 1;
+    brSetBuild(session, seed);
+    return seed[ab];
+  }
+  function _brPickupSignal(session, type, data) {
+    if (session && session.ws && !session.isBot) safeSend(session.ws, "~4`" + JSON.stringify({ type, data }));
+  }
   var _shipMemo = { nav: null, v: null };
   function brShipCentre() {
     const nav = physics_world_default.navmesh || [];
@@ -25650,6 +25690,7 @@ var EvioSim = (() => {
       s2._brDropped = false;
       const p2 = s2.playerState;
       enforceModeLoadout(p2, true);
+      brSetBuild(s2, BR_DEFAULT_BUILD);
       if (p2._ps) p2._ps.Qalaptp = 999999;
       p2.weaponTiers = {};
     }
@@ -25673,6 +25714,23 @@ var EvioSim = (() => {
   }
   function brLeave() {
     match.br = null;
+    const ss2 = _live.sessions;
+    if (ss2) for (const s2 of ss2.values()) {
+      if (!s2 || !s2._brOwnSeedSaved) continue;
+      const own = s2._brOwnSeed;
+      s2._brOwnSeedSaved = false;
+      s2._brOwnSeed = null;
+      const seed = Array.isArray(own) && own.length ? own : s2.isBot ? s2.abilitySeed : null;
+      if (s2.playerState && s2.playerState._ps && s2.playerState._ps.Qz8l93a) {
+        const b2 = seed || DEFAULT_ABILITY_BUILD.slice();
+        applyWeaponStats(s2.playerState._ps.Qz8l93a, b2);
+        refreshMagazineCapacity(s2.playerState);
+        s2.playerState._ps.weaponStateArray = b2;
+      }
+      s2.abilitySeed = seed;
+      s2.buildChangeTick = _live.globalTick || 0;
+      s2.loadoutDeltaSendCount = 6;
+    }
     if (physics_world_default.world && physics_world_default.world.constructor) physics_world_default.world.constructor.Qknp5c4 = true;
   }
   function _brAnnounceZone() {
@@ -25814,6 +25872,7 @@ var EvioSim = (() => {
         if (s2._brGame === B3.id) continue;
         s2._brGame = B3.id;
         enforceModeLoadout(s2.playerState, true);
+        brSetBuild(s2, BR_DEFAULT_BUILD);
         if (s2.playerState._ps) s2.playerState._ps.Qalaptp = 999999;
       }
       if (!humans.length) {
@@ -31568,6 +31627,13 @@ var EvioSim = (() => {
     }
     if (Array.isArray(arr) && arr.length) {
       const _prevBuild = JSON.stringify(session.abilitySeed || []);
+      if (isBr()) {
+        session._brOwnSeed = _sanitizeAbilitySeed(arr);
+        session._brOwnSeedSaved = true;
+        session.buildChangeTick = _live.globalTick || 0;
+        session.loadoutDeltaSendCount = 6;
+        return true;
+      }
       session.abilitySeed = _sanitizeAbilitySeed(arr);
       if (JSON.stringify(session.abilitySeed) !== _prevBuild) session.buildChangeTick = _live.globalTick || 0;
       if (playerState._ps && playerState._ps.Qz8l93a) {
@@ -32792,7 +32858,10 @@ ${match.mapThumbUrl || ""}`;
   function _rollPickupItem() {
     if (isBr()) {
       if (Math.random() >= BR_ITEM_CHANCE) return SURVIVAL_ITEM_INDEX.NONE;
-      return Math.random() < 0.6 ? SURVIVAL_ITEM_INDEX.HEALTH : SURVIVAL_ITEM_INDEX.ARMOR;
+      const r2 = Math.random();
+      if (r2 < 0.4) return SURVIVAL_ITEM_INDEX.HEALTH;
+      if (r2 < 0.65) return SURVIVAL_ITEM_INDEX.ARMOR;
+      return 2 + Math.floor(Math.random() * 9);
     }
     if (GAME_MODE !== "survival") return SURVIVAL_ITEM_INDEX.NONE;
     if (Math.random() >= SURVIVAL_ITEM_CHANCE) return SURVIVAL_ITEM_INDEX.NONE;
