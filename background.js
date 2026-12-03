@@ -477,6 +477,11 @@ function handleOffscreenMessage(msg) {
         if (p) { pendingOffscreenRequests.delete(msg.requestId); msg.ok ? p.resolve(msg) : p.reject(new Error(msg.error)); }
         return;
     }
+    if (msg.type === 'ping:result') {
+        const p = pendingOffscreenRequests.get(msg.requestId);
+        if (p) { pendingOffscreenRequests.delete(msg.requestId); p.resolve(msg); }
+        return;
+    }
     if (msg.type === 'join:result') {
         const p = pendingOffscreenRequests.get(msg.requestId);
         if (p) { pendingOffscreenRequests.delete(msg.requestId); msg.ok ? p.resolve(msg) : p.reject(new Error(msg.error)); }
@@ -680,6 +685,7 @@ function teardownHosting() {
 // The lobby list entry for our own lobby: mode, map, region, players — pushed into the netlib
 // lobby's customData (via the offscreen host) whenever it changes, at least once a minute.
 let hostRegion = '';
+let pingsInFlight = 0;
 let hostListingTimer = null;
 let hostListingKey = '', hostListingAt = 0;
 async function pushHostListing(force) {
@@ -766,6 +772,25 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
                 sendResponse({ ok: true, lobbies: custom });
             } catch (err) {
                 sendResponse({ ok: false, error: String((err && err.message) || err) });
+            }
+        })();
+        return true;
+    }
+
+    // A real ping to a lobby hosted in someone's browser (see offscreen.js ping:lobby).
+    if (msg.type === 'pingCustomLobby') {
+        (async () => {
+            pingsInFlight++;
+            try {
+                const cfg = await getHostingConfig();
+                const r = await callOffscreen({ type: 'ping:lobby', lobbyCode: msg.lobbyCode, gameId: cfg.gameId, signalingUrl: cfg.signalingUrl });
+                sendResponse({ ok: !!r.ok, ms: r.ms, error: r.error });
+            } catch (err) {
+                sendResponse({ ok: false, error: String((err && err.message) || err) });
+            } finally {
+                // The offscreen page is left open: closing it after each ping raced the next
+                // ping's re-creation and hung it. It is closed with hosting/joining as before.
+                pingsInFlight--;
             }
         })();
         return true;

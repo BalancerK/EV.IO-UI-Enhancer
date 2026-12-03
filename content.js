@@ -890,6 +890,7 @@ window.addEventListener('load', () => {
     function renderCustomLobbyList() {
         CUSTOM_LOBBIES.forEach((l) => setCustomCounts(l));
         measureCustomPings();
+        pumpBrowserPings();
         renderLobbyList();
     }
     function _oldRenderCustomLobbyList() {
@@ -978,9 +979,37 @@ window.addEventListener('load', () => {
         } catch (e) { CUSTOM_PING.dedicated = null; }
         renderLobbyList();
     }
+    // A lobby hosted in someone's browser: a real ping over WebRTC (background -> offscreen
+    // ping:lobby), at most once a minute per lobby, one at a time. Until it is in, the region's
+    // ping stands in for it (marked as an estimate).
+    const BROWSER_PING = {};   // lobby code -> { ms, at }
+    let browserPingsRunning = 0;
+    const BROWSER_PING_PARALLEL = 3;   // each takes ~2 s (signaling + WebRTC handshake)
+    function pumpBrowserPings() {
+        const now = Date.now();
+        while (browserPingsRunning < BROWSER_PING_PARALLEL) {
+            const next = CUSTOM_LOBBIES.find((l) => {
+                const cd = l.customData || {};
+                if (cd.dedicated || l.code === hostingLobbyCode) return false;
+                const e = BROWSER_PING[l.code];
+                return !e || (!e.busy && now - e.at > 60000);
+            });
+            if (!next) return;
+            const prev = BROWSER_PING[next.code];
+            BROWSER_PING[next.code] = { ms: prev ? prev.ms : undefined, at: now, busy: true };
+            browserPingsRunning++;
+            chrome.runtime.sendMessage({ type: 'pingCustomLobby', lobbyCode: next.code })
+                .then((r) => { BROWSER_PING[next.code] = { ms: r && r.ok ? r.ms : (prev ? prev.ms : null), at: Date.now() }; })
+                .catch(() => { BROWSER_PING[next.code] = { ms: prev ? prev.ms : null, at: Date.now() }; })
+                .finally(() => { browserPingsRunning--; renderLobbyList(); pumpBrowserPings(); });
+        }
+    }
     function customLobbyPing(lobby) {
         const cd = lobby.customData || {};
+        if (lobby.code === hostingLobbyCode) return { ms: 0, estimate: false };   // it runs in this browser
         if (cd.dedicated) return { ms: CUSTOM_PING.dedicated, estimate: false };
+        const p = BROWSER_PING[lobby.code];
+        if (p && typeof p.ms === 'number') return { ms: p.ms, estimate: false };
         return { ms: REGION_LATENCY[cd.region], estimate: true };
     }
     function joinCustomLobby(lobby) {
@@ -1099,7 +1128,9 @@ window.addEventListener('load', () => {
         const isPublic = isPublicEl ? isPublicEl.checked : true;
 
         setHostStatus('Starting…', false);
-        // Our lobby's region in the list: the nearest official region from here.
+        // Our lobby's region in the list: the nearest official region from here (measured now if
+        // the lobby list was never opened on this page).
+        if (!Object.values(REGION_LATENCY).some((v) => typeof v === 'number')) { try { await refreshRegionLatency(); } catch (e) { /* no region then */ } }
         let region = '';
         { let best = Infinity; for (const [r, v] of Object.entries(REGION_LATENCY)) if (typeof v === 'number' && v < best) { best = v; region = r; } }
         const resp = await chrome.runtime.sendMessage({ type: 'startHosting', isPublic, region });
@@ -2231,7 +2262,9 @@ window.addEventListener('load', () => {
             latency.textContent = 'unreachable';
             latency.classList.add('full');
         } else {
-            latency.textContent = `${cping && cping.estimate ? '~' : ''}${ms}ms`;
+            // No prefix for an estimate: the game font draws '~' like a minus sign ("-74ms").
+            latency.textContent = `${ms}ms`;
+            if (cping && cping.estimate) latency.title = "Estimated from the lobby's region: this lobby is hosted in a player's browser";
             if (ms >= 200) latency.classList.add('full');
             else if (ms >= 100) latency.classList.add('mid');
             else latency.classList.add('low');

@@ -273,6 +273,46 @@ port.onMessage.addListener((msg) => {
         })();
         return;
     }
+    // ── Ping a lobby hosted in someone's browser: connect to its host peer, time three
+    // PING/PONG round trips on the reliable channel (every host answers them), and leave. The
+    // probe never sends a join, so it never becomes a player there.
+    if (msg.type === 'ping:lobby') {
+        (async () => {
+            let network = null;
+            const done = (ms, error) => send({ type: 'ping:result', requestId: msg.requestId, ok: ms != null, ms, error });
+            const timer = setTimeout(() => { try { network && network.close('ping timeout'); } catch (e) { /* ignore */ } done(null, 'timed out'); }, 6000);
+            try {
+                network = await connectNetwork(msg.gameId, msg.signalingUrl);
+                const info = await network.join(msg.lobbyCode);
+                const host = info && info.customData && info.customData.serverPeerId;
+                if (!host) throw new Error('lobby has no host peer');
+                if (!network.peers.get(host)) {
+                    await new Promise((resolve) => {
+                        const on = (peer) => { if (peer.id === host) { network.off('connected', on); resolve(); } };
+                        network.on('connected', on);
+                    });
+                }
+                let best = Infinity;
+                for (let k = 0; k < 3; k++) {
+                    const t0 = performance.now();
+                    await new Promise((resolve) => {
+                        const on = (peer, channel, data) => { if (peer.id === host && data === '\u0000EVIO_PONG') { network.off('message', on); resolve(); } };
+                        network.on('message', on);
+                        network.send('reliable', host, '\u0000EVIO_PING');
+                    });
+                    best = Math.min(best, performance.now() - t0);
+                }
+                clearTimeout(timer);
+                done(Math.round(best));
+            } catch (err) {
+                clearTimeout(timer);
+                done(null, String((err && err.message) || err));
+            } finally {
+                try { if (network) { network.leave(); network.close('ping done'); } } catch (e) { /* ignore */ }
+            }
+        })();
+        return;
+    }
     if (msg.type === 'join:send') {
         const entry = joinNetworks.get(msg.requestId);
         if (!entry) return;
