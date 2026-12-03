@@ -247,11 +247,21 @@ window.addEventListener('load', () => {
     align-items: baseline;
 }
 .ev-custom-tag {
-    color: #ffcf5c;
+    color: #7dff7d;
     font-weight: 600;
 }
+/* The lobby name sits centred between [Custom] and the player count. */
 .ev-custom-name {
+    flex: 1;
+    min-width: 0;
+    text-align: center;
+    padding: 0 14px;
+    font-weight: 600;
+    font-size: 19px;
     opacity: 0.9;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 #ev-settings-section .ev-field-hint { font-size: 12px; opacity: 0.7; }
 .ev-lobby-name {
@@ -954,11 +964,17 @@ window.addEventListener('load', () => {
         const url = (stored && stored.evioSignalingUrl) || DEFAULT_SIGNALING_URL;
         let host;
         try { host = new URL(url.replace(/^ws/, 'http')).origin; } catch (e) { return; }
+        // One warm-up (connection + TLS), then the best of three: a single sample taken while the
+        // page is still loading can read hundreds of ms too high.
         try {
             await fetch(host + '/', { mode: 'no-cors', cache: 'no-store' });
-            const t0 = performance.now();
-            await fetch(host + '/', { mode: 'no-cors', cache: 'no-store' });
-            CUSTOM_PING.dedicated = Math.round(performance.now() - t0);
+            let best = Infinity;
+            for (let k = 0; k < 3; k++) {
+                const t0 = performance.now();
+                await fetch(host + '/', { mode: 'no-cors', cache: 'no-store' });
+                best = Math.min(best, performance.now() - t0);
+            }
+            CUSTOM_PING.dedicated = Math.round(best);
         } catch (e) { CUSTOM_PING.dedicated = null; }
         renderLobbyList();
     }
@@ -2193,10 +2209,10 @@ window.addEventListener('load', () => {
             tag.className = 'ev-custom-tag';
             tag.textContent = '[Custom]';
             name.appendChild(tag);
-            const ln = document.createElement('span');
+            const ln = document.createElement('div');
             ln.className = 'ev-custom-name';
-            ln.textContent = ' ' + (cd.hostName || 'Player-hosted') + (own ? ' (yours)' : '');   // textContent: untrusted
-            name.appendChild(ln);
+            ln.textContent = (cd.hostName || 'Player-hosted') + (own ? ' (yours)' : '');   // textContent: untrusted
+            lobby._nameEl = ln;
             if (cd.map) name.title = cd.map;
         } else {
             name.textContent = `[${prettyRegion(lobby.region)}] ${prettyGamemode(lobby.gamemode)}`;
@@ -2227,6 +2243,7 @@ window.addEventListener('load', () => {
         right.appendChild(latency);
 
         main.appendChild(name);
+        if (lobby._nameEl) main.appendChild(lobby._nameEl);   // custom: the lobby name, centred
         main.appendChild(right);
         row.appendChild(main);
 
