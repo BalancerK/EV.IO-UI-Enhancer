@@ -24,6 +24,14 @@ const FILES = [
   'admin.js',
   'sim/bundle.js',
   'sim/default_map.evmap',
+  // the WebGPU accelerator (built by EV.IO-Client: npm run build:extension) and the movement code it loads
+  'webgpu/client.js',
+  'webgpu/live-worker.js',
+  'webgpu/render-worker.js',
+  'webgpu/hud-worker.js',
+  'sim/physics_extracted.js',
+  'sim/three.core.min.js',
+  'sim/three.module.min.js',
   'LICENSE',
   'NETLIB-LICENSE.txt',
   // only the icon sizes the manifest uses (icons/icon.png is the large source image)
@@ -32,7 +40,7 @@ const FILES = [
 
 // Sanity checks before packaging.
 for (const f of FILES) if (!fs.existsSync(path.join(root, f))) throw new Error('missing ' + f);
-for (const f of ['background.js', 'content.js', 'page-socket-hook.js', 'offscreen.js', 'admin.js', 'sim/bundle.js']) {
+for (const f of FILES.filter((x) => x.endsWith('.js'))) {
   const src = fs.readFileSync(path.join(root, f), 'utf8');
   if (/\beval\s*\(|new Function\s*\(/.test(src)) throw new Error(`${f}: eval/new Function is not allowed in the store`);
 }

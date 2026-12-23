@@ -29,11 +29,29 @@
       ],
       "run_at": "document_start",
       "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://ev.io/*"
+      ],
+      "js": [
+        "webgpu/client.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
     }
   ],
   "web_accessible_resources": [
     {
-      "resources": ["page-socket-hook.js"],
+      "resources": [
+        "page-socket-hook.js",
+        "webgpu/live-worker.js",
+        "webgpu/render-worker.js",
+        "webgpu/hud-worker.js",
+        "sim/physics_extracted.js",
+        "sim/three.core.min.js",
+        "sim/three.module.min.js"
+      ],
       "matches": ["https://ev.io/*"]
     }
   ],

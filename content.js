@@ -610,6 +610,71 @@ window.addEventListener('load', () => {
 #ev-safe-mode .ev-safe-close:hover {
     background: rgba(255, 255, 255, 0.22);
 }
+/* The "refresh the page" notice of the WebGPU accelerator setting: the safe-mode notice's look. */
+#ev-webgpu-notice {
+    position: fixed;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 2147483000;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    max-width: min(760px, calc(100vw - 32px));
+    padding: 10px 14px 10px 16px;
+    background: rgba(1, 1, 1, 0.88);
+    border-left: 3px solid #4fc3f7;
+    color: #fff;
+    font-family: Rajdhani, sans-serif;
+    font-size: 16px;
+    line-height: 1.3;
+}
+#ev-webgpu-notice button {
+    flex-shrink: 0;
+    height: 30px;
+    padding: 0 12px;
+    border: 0;
+    background: rgba(255, 255, 255, 0.12);
+    color: #fff;
+    font-family: inherit;
+    font-size: 14px;
+    text-transform: uppercase;
+    cursor: pointer;
+}
+#ev-webgpu-notice button.ev-webgpu-refresh {
+    background: #0288d1;
+}
+#ev-experimental {
+    margin-top: 18px;
+}
+#ev-experimental h5 {
+    margin: 0 0 8px;
+    font-size: 15px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    opacity: 0.8;
+}
+#ev-experimental .ev-webgpu-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+#ev-experimental .ev-webgpu-row > label:first-child {
+    margin: 0;
+    cursor: pointer;
+}
+#ev-experimental .switch {
+    position: relative;
+    display: block;
+    width: 40px;
+    height: 24px;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+}
+#ev-experimental .switch input:checked + .slider::before {
+    transform: translateX(16px);
+}
 /* The native options popup ignores the page theme: options get explicit colours. */
 #ev_host_module select option {
     color: #fff;
@@ -1618,6 +1683,11 @@ window.addEventListener('load', () => {
             if (extCompat.state === 'safe') showSafeModeNotice(false);
             return;
         }
+        if (msg.type === 'webgpu-base-request') { sendWebgpuBase(); return; }
+        if (msg.type === 'webgpu-status') {
+            if (!msg.ok) showWebgpuNotice(`The WebGPU accelerator could not start: ${msg.reason}. ev.io's own client is playing.`, false);
+            return;
+        }
         if (msg.type === 'socket-open-request') {
             // The page wants a new routed socket. Open (or reuse) the Port to background.js —
             // one real game socket at a time in practice, so one Port is all this needs.
@@ -1669,6 +1739,16 @@ window.addEventListener('load', () => {
             }).catch((e) => reply({ ok: false, error: String((e && e.message) || e) }));
         }
     });
+
+    // webgpu/client.js (MAIN world) cannot ask Chrome where the extension's files are: told here,
+    // at once and again when it asks (either script can be the first).
+    const WEBGPU_KEY = 'evioWebGPU';
+    const webgpuSetting = () => { try { return localStorage.getItem(WEBGPU_KEY) === '1'; } catch (e) { return false; } };
+    const webgpuAtLoad = webgpuSetting();
+    function sendWebgpuBase() {
+        window.postMessage({ source: RELAY_MSG_SOURCE, type: 'webgpu-base', base: chrome.runtime.getURL('') }, window.location.origin);
+    }
+    if (webgpuAtLoad) sendWebgpuBase();
 
     // manifest.json already runs page-socket-hook.js in the MAIN world at document_start, before
     // any page script; this injection is only a fallback (the hook ignores a second copy).
@@ -1811,7 +1891,73 @@ window.addEventListener('load', () => {
         group.appendChild(hint);
         wrap.appendChild(group);
         wrap.appendChild(buildAssetCacheRow());
+        wrap.appendChild(buildExperimentalSection());
         return wrap;
+    }
+
+    // ----------------- WebGPU accelerator (webgpu/client.js) -----------------
+    // Our own client plays instead of ev.io's from the page's start. The setting is in the page's
+    // localStorage: webgpu/client.js must know it before the game's code runs, and it is read only
+    // there, so a change needs a refresh.
+    function buildExperimentalSection() {
+        const box = document.createElement('div');
+        box.id = 'ev-experimental';
+        const h = document.createElement('h5');
+        h.textContent = 'Experimental Features';
+        const row = document.createElement('div');
+        row.className = 'ev-webgpu-row';
+        const label = document.createElement('label');
+        label.htmlFor = 'ev-webgpu-enabled';
+        label.textContent = 'WebGPU accelerator';
+        const sw = document.createElement('label');
+        sw.className = 'switch';
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        input.id = 'ev-webgpu-enabled';
+        input.checked = webgpuSetting();
+        const slider = document.createElement('span');
+        slider.className = 'slider';
+        sw.appendChild(input);
+        sw.appendChild(slider);
+        row.appendChild(label);
+        row.appendChild(sw);
+        const hint = document.createElement('small');
+        hint.className = 'form-text';
+        hint.style.opacity = '0.7';
+        hint.textContent = 'Plays ev.io with a faster WebGPU client. Starts by itself on every visit. F3 in a match shows its debug log.';
+        if (!navigator.gpu) hint.textContent = 'This browser has no WebGPU, so ev.io\'s own client keeps playing even when this is on.';
+        input.addEventListener('change', () => {
+            try { localStorage.setItem(WEBGPU_KEY, input.checked ? '1' : '0'); } catch (e) { /* storage blocked */ }
+            input.checked = webgpuSetting();
+            const old = document.getElementById('ev-webgpu-notice');
+            if (old) old.remove();
+            if (input.checked !== webgpuAtLoad) showWebgpuNotice(`Refresh the page to turn the WebGPU accelerator ${input.checked ? 'on' : 'off'}.`, true);
+        });
+        box.appendChild(h);
+        box.appendChild(row);
+        box.appendChild(hint);
+        return box;
+    }
+    function showWebgpuNotice(text, refresh) {
+        const old = document.getElementById('ev-webgpu-notice');
+        if (old) old.remove();
+        const box = document.createElement('div');
+        box.id = 'ev-webgpu-notice';
+        box.setAttribute('role', 'status');
+        const line = document.createElement('div');
+        line.textContent = text;
+        box.appendChild(line);
+        const button = (label, className, onClick) => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = className;
+            b.textContent = label;
+            b.addEventListener('click', onClick);
+            box.appendChild(b);
+        };
+        if (refresh) button('Refresh now', 'ev-webgpu-refresh', () => location.reload());
+        button(refresh ? 'Later' : 'Dismiss', 'ev-webgpu-later', () => box.remove());
+        (document.body || document.documentElement).appendChild(box);
     }
     function injectEnhancerSettings() {
         const mod = document.getElementById('settings_module');
