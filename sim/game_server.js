@@ -9934,7 +9934,7 @@ function _cachedPlayerBlock(playerId, playerState, tick, variant = "self") {
     const emitState = (variant === "peer" && playerState._broadcastPos)
       ? { ...playerState, position: playerState._broadcastPos }
       : playerState;
-    appendPlayerTickBody(scratch, playerId, emitState);
+    appendPlayerTickBody(scratch, playerId, emitState, variant === "peer");
     if (variant === "peer" && WIRE_FLOAT32) _f32PeerKinematics(scratch);
     entry = { tick, ok: true, block: scratch, err: null };
   } catch (err) {
@@ -9972,7 +9972,7 @@ function deathWireTicks(playerState) {
   if (!Number.isFinite(playerState._deathTick)) return null;
   return Math.max(0, (_live.globalTick || 0) - playerState._deathTick);
 }
-function appendPlayerTickBody(body, playerId, playerState = createPlayerSimState()) {
+function appendPlayerTickBody(body, playerId, playerState = createPlayerSimState(), forPeer = false) {
   // Zero unless the player wall-jumped this tick (see the copy-back in the physics step).
   const wallN = playerState.wallNormal || { x: 0, y: 0, z: 0 };
   // Explicit player position refresh from the local authoritative simulation.
@@ -10325,6 +10325,12 @@ function appendPlayerTickBody(body, playerId, playerState = createPlayerSimState
       // effect phased on (Qd2e7ku + partialTick) / 20 (:53326). The client resets it inside its own
       // movement step, which it never runs for PEERS, so peers never showed the landing effect.
       190, Number.isFinite(_psOf(playerState).Qd2e7ku) ? _psOf(playerState).Qd2e7ku : 9999,
+      // 191/192 Qq1azjr/Qq1azd5 (camKnockbackMin/Max): the recoil curve's end points, armed by a shot;
+      // 193 Qm2pxgr (yOffsetStack): how far the kicks have raised the view, where the next curve starts.
+      // Official sends them to the player themselves. Left out, a correction set them to 0 in the client,
+      // so the next kick was wrong and corrected in turn: every shot of a spray. Peers do not need them.
+      ...(forPeer ? [] : [191, round(_psOf(playerState).Qq1azjr || 0, 6), 192, round(_psOf(playerState).Qq1azd5 || 0, 6),
+        193, round(_psOf(playerState).Qm2pxgr || 0, 6)]),
       // 196 Qett9p1 — ticks since spawn. < 2 makes the client render a peer at its raw position
       // instead of interpolating (:51860). This is the respawn-slide fix: with this stuck high, a
       // respawning peer was always interpolated and visibly slid across the map from their death

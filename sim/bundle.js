@@ -30982,7 +30982,7 @@ var EvioSim = (() => {
     const scratch = [];
     try {
       const emitState = variant === "peer" && playerState._broadcastPos ? { ...playerState, position: playerState._broadcastPos } : playerState;
-      appendPlayerTickBody(scratch, playerId, emitState);
+      appendPlayerTickBody(scratch, playerId, emitState, variant === "peer");
       if (variant === "peer" && WIRE_FLOAT32) _f32PeerKinematics(scratch);
       entry = { tick, ok: true, block: scratch, err: null };
     } catch (err) {
@@ -31012,7 +31012,7 @@ var EvioSim = (() => {
     if (!Number.isFinite(playerState._deathTick)) return null;
     return Math.max(0, (_live.globalTick || 0) - playerState._deathTick);
   }
-  function appendPlayerTickBody(body, playerId, playerState = createPlayerSimState()) {
+  function appendPlayerTickBody(body, playerId, playerState = createPlayerSimState(), forPeer = false) {
     const wallN = playerState.wallNormal || { x: 0, y: 0, z: 0 };
     const HELD_ORIGIN = { x: 0, y: 0, z: 0 };
     const held = !!playerState._holdForPlay;
@@ -31326,6 +31326,14 @@ var EvioSim = (() => {
       // movement step, which it never runs for PEERS, so peers never showed the landing effect.
       190,
       Number.isFinite(_psOf(playerState).Qd2e7ku) ? _psOf(playerState).Qd2e7ku : 9999,
+      ...forPeer ? [] : [
+        191,
+        round(_psOf(playerState).Qq1azjr || 0, 6),
+        192,
+        round(_psOf(playerState).Qq1azd5 || 0, 6),
+        193,
+        round(_psOf(playerState).Qm2pxgr || 0, 6)
+      ],
       // 196 Qett9p1 — ticks since spawn. < 2 makes the client render a peer at its raw position
       // instead of interpolating (:51860). This is the respawn-slide fix: with this stuck high, a
       // respawning peer was always interpolated and visibly slid across the map from their death
