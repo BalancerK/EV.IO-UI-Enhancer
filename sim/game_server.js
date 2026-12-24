@@ -10157,7 +10157,12 @@ function appendPlayerTickBody(body, playerId, playerState = createPlayerSimState
     }
   }
   body.push(
-      // 136/137 position + velocity at SIX decimals, not the default four.
+      // 136/137 position + velocity and 139-141 the view: EXACT, as official sends them. Rounding even
+      // to 12 decimals is enough to loop: in some wall corners (Winter-Evasion 53.6, 15.1) the smallest
+      // difference changes how far the wall pushes the player, so a client that takes a rounded state
+      // is wrong again on the next tick, and every tick after. Never round these.
+      //
+      // Before that they were rounded to six decimals, and first to four:
       //
       // The comparator's tolerance is `> 1e-4` (Qqx5i3b). Rounding to 4 decimals makes the wire
       // quantum exactly 1e-4 — the same size as the tolerance — so it can turn a sub-tolerance
@@ -10172,21 +10177,20 @@ function appendPlayerTickBody(body, playerId, playerState = createPlayerSimState
       // the quantisation pushed it over, which is why this showed up at speed (the low digits churn,
       // so a boundary is crossed most ticks) and not standing still.
       //
-      // Six decimals puts the quantum at 1e-6, 100x under the tolerance. It costs nothing on the
-      // wire: msgpack encodes these as float64 regardless of how many decimals are significant.
-      // Angles (139/140/141) already used 6 for exactly this reason.
-      136, 0, round(pos.x, 6), round(emittedY, 6), round(pos.z, 6),
-      137, 0, round(vel.x, 6), round(vel.y, 6), round(vel.z, 6),
+      // Exact costs next to nothing on the wire: msgpack encodes a fraction as float64 however many
+      // decimals are significant. Peers' copies are reduced to float32 later (_f32PeerKinematics).
+      136, 0, fin(pos.x), fin(emittedY), fin(pos.z),
+      137, 0, fin(vel.x), fin(vel.y), fin(vel.z),
       138, playerState.grounded,
       // Zeroed while held, like the position. The capture showed the official server sending yaw 0;
       // we were sending the spawn yaw (3.927 rad) on every tick, which is another way the client keeps
       // a usable orientation for a player that is supposed to have none.
-      139, held ? 0 : round(playerState.yaw, 6),
-      140, held ? 0 : round(playerState.pitch, 6),
+      139, held ? 0 : fin(playerState.yaw),
+      140, held ? 0 : fin(playerState.pitch),
       // 141: pitchOffset — the pending recoil kick (and look delta) the client folds next tick.
       // Was hardcoded 0; that diverged from the client's recoil every shot. Now echoes the
       // physics value so the reconciler's pitchOffset check matches.
-      141, round(playerState.pitchOffset || 0, 6),
+      141, fin(playerState.pitchOffset || 0),
       // 142: Q2r3ysn = crouching AND grounded (NOT the raw crouch key).
       // g() computes this as: held.has(8) && Q9t2fit.
       // Sending the raw key was wrong: when airborne + crouching, raw=true but
