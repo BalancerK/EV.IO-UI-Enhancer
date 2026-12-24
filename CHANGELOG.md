@@ -26,6 +26,7 @@ plays ev.io in place of the game's own:
 
 - Custom lobbies: recoil no longer drifts from the server's while you keep firing.
 - Custom lobbies: walking down a slope no longer makes your position jump by a few centimetres.
+- Custom lobbies: at the end of a match the camera goes to the winner, not always to yourself.
 
 ## 3.7
 

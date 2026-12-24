@@ -10267,7 +10267,10 @@ function appendPlayerTickBody(body, playerId, playerState = createPlayerSimState
         0,
         (() => { const d = deathWireTicks(playerState); return d !== null ? d
           : (Number.isFinite(playerState.deathStateTimer) ? playerState.deathStateTimer : 0); })(),
-        intermissionFreezeTicks(),
+        // Only in the player's own copy: it holds their prediction. In the others' it would say "dead", and the
+        // client's winner camera (living players, deadCounter 0, the best score) could only ever pick yourself.
+        // Official servers send 0 for everyone alive at the end of a match.
+        forPeer ? 0 : intermissionFreezeTicks(),
       ),
       // 170-176: lastHitInfo — emitted ONLY the tick a player is hit (then cleared after broadcast),
       // so every client shows the victim's damage-direction indicator + hit reaction. Strict

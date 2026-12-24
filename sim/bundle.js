@@ -31264,7 +31264,10 @@ var EvioSim = (() => {
           const d2 = deathWireTicks(playerState);
           return d2 !== null ? d2 : Number.isFinite(playerState.deathStateTimer) ? playerState.deathStateTimer : 0;
         })(),
-        intermissionFreezeTicks()
+        // Only in the player's own copy: it holds their prediction. In the others' it would say "dead", and the
+        // client's winner camera (living players, deadCounter 0, the best score) could only ever pick yourself.
+        // Official servers send 0 for everyone alive at the end of a match.
+        forPeer ? 0 : intermissionFreezeTicks()
       ),
       ...playerState._pendingHit ? [
         170,
