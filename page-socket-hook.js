@@ -903,7 +903,10 @@
             window.__EVIO_EXT_CUSTOM__.enabled = true;
             return new LocalSimSocket();
         }
-        return protocols !== undefined ? new NativeWebSocket(url, protocols) : new NativeWebSocket(url);
+        // The WebGPU accelerator, when it plays, runs a network server's connection in its own worker, where a
+        // busy page does not delay it (webgpu/client.js sets this; absent, or for any other socket: the browser's).
+        const Network = isEvioGameSocket(urlStr) && typeof window.__EVIO_NETWORK_SOCKET__ === 'function' ? window.__EVIO_NETWORK_SOCKET__ : NativeWebSocket;
+        return protocols !== undefined ? new Network(url, protocols) : new Network(url);
     }
     RoutedWebSocket.prototype = NativeWebSocket.prototype;
     RoutedWebSocket.CONNECTING = NativeWebSocket.CONNECTING;
