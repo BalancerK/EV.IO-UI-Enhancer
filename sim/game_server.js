@@ -5785,7 +5785,7 @@ function _shadowClonePs(ps) {
 const _emptySet = new Set();
 function _shadowStep(sh, held, pressed, globalTick) {
   const gs = { Qbu40n9: 1, Qwhlcfo: globalTick, Qsvkg5s: bpw.gameSettings };
-  phys.tickMovement(bpw.gameSettings, sh, phys.makeRawFrames([{ held, pressed }]), bpw.world, gs, undefined, WEAPON_DB);
+  phys.tickMovement(bpw.gameSettings, sh, phys.makeRawFrames([{ held, pressed }]), bpw.world, gs, isBr() ? BR_MOVE_CFG : undefined, WEAPON_DB);
 }
 // The player's clock, as seen from the server: clientTick - serverTick on arrival. A packet that was
 // held up arrives with a SMALLER offset than one that came straight through, so the freshest packet
@@ -5843,6 +5843,18 @@ function predictPeerPosition(session, globalTick) {
     ? Math.min(PEER_PREDICT_MAX_TICKS, Math.max(0, Math.round(globalTick + clockOff - session._ppLatestCt))) : 0;
   if (!q.length && !late) return null;
   _syncPhysWorldCapsules(ps.Q7q6byi);
+  // The look-ahead walks the player's own capsule, and the capsule remembers the slope it last stood on
+  // (Q5qhxmr), which the next REAL step follows downhill. Left at the look-ahead's slope, the player fell
+  // for a tick where their client stayed on the ground: a correction every few steps down a hill.
+  const cap = bpw.world.Qvq3qq && bpw.world.Qvq3qq[ps.Q7q6byi];
+  const slope = cap && cap.Q5qhxmr ? cap.Q5qhxmr.clone() : null;
+  try {
+    return _lookAhead(session, p, ps, q, late, globalTick);
+  } finally {
+    if (slope) cap.Q5qhxmr.copy(slope);
+  }
+}
+function _lookAhead(session, p, ps, q, late, globalTick) {
   const sh = _shadowClonePs(ps);
   let yaw = p.yaw;
   let held = new Set([...(p.heldActions || [])].map(Number));

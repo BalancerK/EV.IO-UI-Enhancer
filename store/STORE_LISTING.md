@@ -1,7 +1,7 @@
-# Chrome Web Store listing — EV.IO UI Enhancer 3.7
+# Chrome Web Store listing — EV.IO UI Enhancer 4.0
 
 Copy-paste material for the developer dashboard. Package: `node tools/package.mjs` →
-`dist/ev-io-ui-enhancer-3.7.zip`.
+`dist/ev-io-ui-enhancer-4.0.zip`.
 
 ## Name
 
@@ -9,7 +9,7 @@ EV.IO UI Enhancer
 
 ## Summary (manifest `description`, max 132 characters)
 
-Enhances ev.io with a lobby browser and player-hosted custom lobbies — host or join matches peer-to-peer, with live settings.
+Adds a lobby browser, player-hosted custom lobbies and an optional, experimental WebGPU game client to ev.io.
 
 ## Category
 
@@ -17,7 +17,8 @@ Games (or Fun)
 
 ## Description
 
-One lobby list for ev.io, and your own custom lobbies with every official game mode.
+One lobby list for ev.io, your own custom lobbies with every official game mode, and an optional new
+game client written for speed.
 
 LOBBY LIST
 • Official rooms and custom lobbies together: region, game mode, lobby name, players and ping.
@@ -35,14 +36,28 @@ HOST YOUR OWN LOBBY
 • Bots that play like people: skill levels, pathfinding, grenades and sword tactics.
 • Test your own maps (made in EV.IO Map Editor) with your lobby.
 
+WEBGPU ACCELERATOR (EXPERIMENTAL)
+• An optional game client that draws ev.io with WebGPU. Off by default: turn it on in the game's
+  Settings, under Experimental Features, and refresh.
+• Follows your ev.io settings, and can lower its quality by itself on a slow graphics card.
+• F8 goes back to ev.io's own client at any time, which also takes over if something goes wrong.
+• Needs a browser and graphics card with WebGPU. How much faster it is depends on your PC.
+
 ALSO
-• Optional local cache of ev.io's game files for faster loading.
+• Keeps ev.io's game files on your computer for faster loading (can be turned off).
 • Safe mode: if ev.io updates its game and the extension does not recognise the new version, it
   stays out of the way.
 
 Not affiliated with or endorsed by ev.io.
 
-## What's new in 3.7 (for the update notes)
+## What's new in 4.0 (for the update notes)
+
+• New, experimental: the WebGPU accelerator, a game client written for speed. Off by default; turn it
+  on in Settings → EV.IO UI Enhancer → Experimental Features.
+• Real ping for lobbies hosted in a browser.
+• Custom lobbies: steadier recoil while you keep firing.
+
+## What was new in 3.7
 
 • Battle Royale: drop ship, gliding, shrinking zone, tiered loot and ability-upgrade items.
 • Team Deathmatch, Infection, Last Team Standing, Capture the Flag and Search and Destroy.
@@ -52,8 +67,8 @@ Not affiliated with or endorsed by ev.io.
 
 ## Single purpose
 
-Adds a lobby browser and custom (player-hosted) lobbies to ev.io: listing official and custom
-rooms, and hosting or joining custom matches.
+Improves playing ev.io: finding official and custom rooms, hosting or joining custom matches, and
+optionally drawing the game with a faster client.
 
 ## Permission justifications
 
@@ -67,9 +82,10 @@ rooms, and hosting or joining custom matches.
 
 ## Remote code
 
-No remote code. All JavaScript is in the package. The extension exchanges data (not code) with:
-the ev.io game servers (lobby list and player counts), a signaling server for custom lobbies, and
-other players' browsers over WebRTC.
+No remote code. All JavaScript is in the package, the WebGPU accelerator's workers included. The
+extension exchanges data (not code) with: ev.io and its game servers (lobby list, player counts, game
+files and, with the accelerator on, the match itself), a signaling server for custom lobbies, other
+players' browsers over WebRTC, and Google Fonts (one font, only with the accelerator on).
 
 ## Data usage (privacy practices tab)
 
@@ -82,7 +98,7 @@ other players' browsers over WebRTC.
 - Certifications: not sold, not used for unrelated purposes, not used for creditworthiness.
 
 Privacy policy URL: link to `store/PRIVACY.md` on GitHub
-(https://github.com/BalancerK/EV.IO-UI-Enhancer/blob/main/store/PRIVACY.md).
+(https://github.com/BalancerK/EV.IO-UI-Enhancer/blob/master/store/PRIVACY.md).
 
 ## Test instructions for the reviewer
 
@@ -92,6 +108,9 @@ Privacy policy URL: link to `store/PRIVACY.md` on GitHub
 3. **Custom Lobby** → enter a name → **Start Hosting** → **Join Lobby** to play in your own
    lobby (bots can be added in quick admin).
 4. The game's **Settings** menu has an "EV.IO UI Enhancer" section.
+5. There, under **Experimental Features**, turn on **WebGPU accelerator** and press **Refresh now**.
+   Join a match: the accelerator plays. **F3** shows its debug log, **F8** goes back to ev.io's own
+   client. A computer without WebGPU shows a message instead.
 
 No account or login is needed.
 
@@ -99,5 +118,6 @@ No account or login is needed.
 
 - Icon 128×128: `icons/icon128.png`
 - Screenshots (1280×800): the lobby list with the hover card; the hosting panel / quick admin; a
-  Battle Royale match; the Settings-menu section.
+  Battle Royale match; the Settings-menu section with Experimental Features; a match played with the
+  accelerator and its F3 log.
 - Small promo tile 440×280 (optional).

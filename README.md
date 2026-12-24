@@ -28,10 +28,12 @@ its operator. See [Scope and disclaimer](#scope-and-disclaimer).
 - **Test maps.** *Load test map…* plays any `.evmap` from your computer (for example one made in
   [EV.IO Map Editor](https://balancerk.github.io/EV.IO-MAP-EDITOR/)) with everyone in your lobby.
   Their extensions download it from you over the lobby connection; nothing is uploaded anywhere.
+- **WebGPU accelerator** (experimental, off by default). Plays ev.io with a new game client written
+  for speed, in official rooms and custom lobbies. See [below](#webgpu-accelerator-experimental).
 - **Bots** with a skill curve, pathfinding, grenades and abilities, sword tactics and a simulated
   reaction time, so they play like people rather than reading the true game state.
-- **Faster loading.** Optionally keeps ev.io's static game files (maps, pictures, sounds) on your
-  computer and checks them for updates in the background.
+- **Faster loading.** Keeps ev.io's static game files (maps, pictures, sounds) on your computer and
+  checks them for updates in the background. On by default; one switch turns it off.
 - **Safe mode.** If ev.io updates its game and the extension does not recognise the new version,
   it stays out of the way and the official game works exactly as without it.
 
@@ -54,10 +56,31 @@ its operator. See [Scope and disclaimer](#scope-and-disclaimer).
   game mode, map, region and players.
 - **Settings** (the game's own Settings menu) has an **EV.IO UI Enhancer** section: the
   signaling server used to find and host custom lobbies (only change it if you run your own —
-  see EV.IO-Custom-Server's `netlib-signaling/`), and the game-file cache switch.
+  see EV.IO-Custom-Server's `netlib-signaling/`), the game-file cache switch, and **Experimental
+  Features** with the WebGPU accelerator.
 
 The signaling server only introduces players to each other (and holds each custom lobby's
 listing); game traffic goes directly between players.
+
+## WebGPU accelerator (experimental)
+
+A separate game client that draws ev.io with WebGPU and does most of its work outside the page's main
+thread. While it plays, ev.io's own client stays loaded but nearly idle, ready to take the game back.
+
+- **Turn it on:** Settings → **EV.IO UI Enhancer** → **Experimental Features** → **WebGPU
+  accelerator**, then refresh. It starts by itself on every visit until you turn it off.
+- **F8** switches to ev.io's own client and back. **F3** shows the debug log.
+- **Settings:** it follows the ones you have set in ev.io. Leave **Auto Resolution** on with a weak
+  graphics card.
+- **Needs** a browser and graphics card with WebGPU. Without it, or when ev.io releases a version the
+  accelerator does not know, ev.io's own client plays and a message says why.
+- **Speed** depends on the PC. On a laptop's Radeon 780M at 1280×720, without a frame cap, it ran at
+  211 and 218 fps in two runs, ev.io's own client at 174 and 185. The first half second after it
+  starts can stutter.
+- It gives **no advantage** in play: it shows what ev.io shows and sends the same kind of input. It
+  looks close to ev.io, not identical.
+- It is an unofficial client, also in official rooms. If you would rather not use one there, leave it
+  off.
 
 ## How it works
 
@@ -69,6 +92,9 @@ listing); game traffic goes directly between players.
   injected into the ev.io page.
 - `page-socket-hook.js` — routes the game's own connection to a custom lobby when you join one,
   bridges your account name/skin/loadout into it, and keeps the safe-mode checks.
+- `webgpu/` — the WebGPU accelerator, built from a separate project. `client.js` does nothing unless
+  the setting is on; the drawing, the network data and the HUD each have their own worker. Movement
+  comes from `sim/physics_extracted.js`.
 - `admin.html` / `admin.js` — the full settings dashboard for the lobby you host.
 - `sim/` — the simulation, ported from EV.IO-Custom-Server and bundled for the browser
   (`sim/README.md` covers the porting and how to rebuild `sim/bundle.js`).
@@ -94,4 +120,5 @@ playing with people you choose, not for impersonating or disrupting the official
 ## License
 
 MIT — see [LICENSE](LICENSE). `netlib-client.js` is separately licensed (ISC, Poki B.V.) — see
-[NETLIB-LICENSE.txt](NETLIB-LICENSE.txt).
+[NETLIB-LICENSE.txt](NETLIB-LICENSE.txt). The bundled three.js (MIT) and msgpack (ISC) are listed in
+[THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).

@@ -27897,7 +27897,7 @@ var EvioSim = (() => {
   var _emptySet = /* @__PURE__ */ new Set();
   function _shadowStep(sh2, held, pressed, globalTick) {
     const gs2 = { Qbu40n9: 1, Qwhlcfo: globalTick, Qsvkg5s: physics_world_default.gameSettings };
-    physics_extracted_default.tickMovement(physics_world_default.gameSettings, sh2, physics_extracted_default.makeRawFrames([{ held, pressed }]), physics_world_default.world, gs2, void 0, WEAPON_DB);
+    physics_extracted_default.tickMovement(physics_world_default.gameSettings, sh2, physics_extracted_default.makeRawFrames([{ held, pressed }]), physics_world_default.world, gs2, isBr() ? BR_MOVE_CFG : void 0, WEAPON_DB);
   }
   var PP_CLOCK_BUCKET = 20;
   var PP_CLOCK_BUCKETS = 5;
@@ -27955,6 +27955,15 @@ var EvioSim = (() => {
     const late = Number.isFinite(clockOff) && Number.isFinite(session._ppLatestCt) ? Math.min(PEER_PREDICT_MAX_TICKS, Math.max(0, Math.round(globalTick + clockOff - session._ppLatestCt))) : 0;
     if (!q2.length && !late) return null;
     _syncPhysWorldCapsules(ps2.Q7q6byi);
+    const cap = physics_world_default.world.Qvq3qq && physics_world_default.world.Qvq3qq[ps2.Q7q6byi];
+    const slope = cap && cap.Q5qhxmr ? cap.Q5qhxmr.clone() : null;
+    try {
+      return _lookAhead(session, p2, ps2, q2, late, globalTick);
+    } finally {
+      if (slope) cap.Q5qhxmr.copy(slope);
+    }
+  }
+  function _lookAhead(session, p2, ps2, q2, late, globalTick) {
     const sh2 = _shadowClonePs(ps2);
     let yaw = p2.yaw;
     let held = new Set([...p2.heldActions || []].map(Number));

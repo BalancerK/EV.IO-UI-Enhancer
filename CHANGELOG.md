@@ -1,5 +1,30 @@
 # Changelog
 
+## 4.0
+
+**WebGPU accelerator (experimental, off by default)** — a new game client, written for speed, that
+plays ev.io in place of the game's own:
+
+- Turn it on under **Settings → EV.IO UI Enhancer → Experimental Features** and refresh the page. It
+  then starts by itself on every visit, in official rooms and custom lobbies.
+- It uses your own ev.io settings: keys, sensitivity, field of view, shadows, anti-aliasing,
+  resolution and frame cap.
+- With ev.io's **Auto Resolution** on, a slow graphics card first loses anti-aliasing and then some
+  resolution, and gets both back when there is room.
+- **F8** goes back to ev.io's own client, and to ours again. **F3** shows a debug log with the frame
+  rate, graphics time, resolution and anti-aliasing.
+- ev.io's own client takes over if anything goes wrong: no WebGPU, a new ev.io version, data the
+  accelerator does not know, or a reset of the graphics driver.
+
+**Lobby list**
+
+- Lobbies hosted in a browser show their real ping; your own shows 0 ms.
+
+**Fixes**
+
+- Custom lobbies: recoil no longer drifts from the server's while you keep firing.
+- Custom lobbies: walking down a slope no longer makes your position jump by a few centimetres.
+
 ## 3.7
 
 **Game modes** — custom lobbies can now play every official mode, each built from the game's own

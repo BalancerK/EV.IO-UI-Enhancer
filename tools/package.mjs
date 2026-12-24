@@ -34,6 +34,7 @@ const FILES = [
   'sim/three.module.min.js',
   'LICENSE',
   'NETLIB-LICENSE.txt',
+  'THIRD-PARTY-LICENSES.txt',
   // only the icon sizes the manifest uses (icons/icon.png is the large source image)
   ...[...new Set([...Object.values(manifest.icons || {}), ...Object.values((manifest.action || {}).default_icon || {})])],
 ];
