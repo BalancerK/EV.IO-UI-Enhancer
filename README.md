@@ -65,11 +65,11 @@ listing); game traffic goes directly between players.
 ## WebGPU accelerator (experimental)
 
 A separate game client that draws ev.io with WebGPU and does most of its work outside the page's main
-thread. While it plays, ev.io's own client stays loaded but nearly idle, ready to take the game back.
+thread. ev.io's own client only handles login, menus, matchmaking and chat meanwhile.
 
 - **Turn it on:** Settings → **EV.IO UI Enhancer** → **Experimental Features** → **WebGPU
   accelerator**, then refresh. It starts by itself on every visit until you turn it off.
-- **F8** switches to ev.io's own client and back. **F3** shows the debug log.
+- **F8** refreshes the page into ev.io's own client, in the same match; F8 again comes back. **F3** shows the debug log.
 - **Settings:** it follows the ones you have set in ev.io. Leave **Auto Resolution** on with a weak
   graphics card.
 - **Needs** a browser and graphics card with WebGPU. Without it, or when ev.io releases a version the

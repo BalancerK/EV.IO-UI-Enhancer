@@ -1049,6 +1049,59 @@
             to:   '!i&&(k>(window.__EVIO_EXT_LOADSCREEN_TICKS__||150)||e.curServerView.fullGameState.roomParams.lobby&&k>Math.min(50,window.__EVIO_EXT_LOADSCREEN_TICKS__||50))&&(cb.LoadingUI.removeLoadScreen(),i=!0)',
         },
     ];
+    // WebGPU accelerator: our client draws and plays from the start, and ev.io's own is only a helper: login,
+    // menus, matchmaking, the connection, chat, scoreboard. These switch off what our client does itself. They
+    // act only while window.__EVIO_LITE__ is set, and are applied only when all of them fit: otherwise ev.io's
+    // whole client loads, as without the setting's helper. ev.io's integrity check (_cc) keeps running.
+    const HELPER = 'window.__EVIO_LITE__';
+    const helperPatches = [
+        {
+            // the drawing and the per-frame work of its models, effects, bullets and first-person view; the
+            // end of the loading screen and the integrity check stay
+            name: 'WG1 helper: no frame work of the renderers',
+            from: 'e.prototype.renderFrame=function(e,a){var r=qx.PlayerSettings.get();if(this.battleRoyaleChecks(e,a),',
+            to:   'e.prototype.renderFrame=function(e,a){if(' + HELPER + '){var hk=this._clientGameSession.getLocalTick();!i&&(hk>(window.__EVIO_EXT_LOADSCREEN_TICKS__||150)||e.curServerView.fullGameState.roomParams.lobby&&hk>Math.min(50,window.__EVIO_EXT_LOADSCREEN_TICKS__||50))&&(cb.LoadingUI.removeLoadScreen(),i=!0),e.isNewTick&&e.localTick%501==27&&this._cc(e);return}var r=qx.PlayerSettings.get();if(this.battleRoyaleChecks(e,a),',
+        },
+        {
+            name: 'WG2 helper: no map textures',
+            from: 'o=a.textures.map((function(e,a){return i.indexOf(a)>=0?null:(r++,',
+            to:   'o=' + HELPER + '?[]:a.textures.map((function(e,a){return i.indexOf(a)>=0?null:(r++,',
+        },
+        {
+            name: 'WG3 helper: no sky textures',
+            from: 'n.length>0&&(this._skyboxPromise=new Promise',
+            to:   'n.length>0&&!' + HELPER + '&&(this._skyboxPromise=new Promise',
+        },
+        {
+            name: 'WG4 helper: no map materials',
+            from: 'd=64&a.features?(0,Ib.buildMaterialInstanceSetEx)',
+            to:   'd=' + HELPER + '?[]:64&a.features?(0,Ib.buildMaterialInstanceSetEx)',
+        },
+        {
+            // an empty scene instead (its battle royale code looks the ship up by name); the collision world,
+            // built from the file, is not touched
+            name: 'WG5 helper: no map meshes',
+            from: 'this._model=(0,Ib.buildThreeModel)(this._evScene.rootObject,this._evScene.meshes,d,e)',
+            to:   "this._model=" + HELPER + "?function(){var o=new wd.Object3D,b=new wd.Object3D;return b.name='BIND_HexCarrier',o.add(b),o}():(0,Ib.buildThreeModel)(this._evScene.rootObject,this._evScene.meshes,d,e)",
+        },
+        {
+            // every state of the match, kept for its "save replay"
+            name: 'WG6 helper: received states are not kept',
+            from: 'this.incomingPacketHistory.push(e);',
+            to:   HELPER + '||this.incomingPacketHistory.push(e);',
+        },
+        {
+            name: 'WG7 helper: no texture copies ahead',
+            from: 'sb.TextureLoader.preloadTextures(),',
+            to:   HELPER + '||sb.TextureLoader.preloadTextures(),',
+        },
+        {
+            // the way back to ev.io's whole client is a refresh: into the same match
+            name: 'WG8 helper: the match\'s id',
+            from: 'void 0!==h&&(h.dispose(),h=void 0),r=e,',
+            to:   'void 0!==h&&(h.dispose(),h=void 0),r=e,window.__EVIO_HELPER_LOBBY__=e&&e.id,',
+        },
+    ];
     window.__EVIO_EXT_LOADSCREEN_TICKS__ = 20;
     try {
         const t = parseInt(window.localStorage.getItem('evioLoadScreenTicks'), 10);
@@ -1103,6 +1156,7 @@
 
     function patchBundle(src) {
         for (const p of patches) src = src.replace(p.from, () => p.to);
+        if (window.__EVIO_LITE__) for (const p of helperPatches) src = src.replace(p.from, () => p.to);
         console.log(`%c[evio-ext] ${patches.length}/${patches.length} patches applied — ALL OK`,
             'background:#4caf50;color:#000;font-weight:bold;padding:2px 6px;border-radius:3px');
         return src;
@@ -1123,6 +1177,13 @@
             if (settled) return;
             settled = true;
             window.removeEventListener('error', onError, true);
+            if (window.__EVIO_LITE__) {
+                // the helper did not start: ev.io's whole client for this visit (webgpu/client.js reads it)
+                console.error('[evio-ext] ev.io\'s client did not start as a helper (' + why + '); reloading with the whole client');
+                writeStore('sessionStorage', 'evioWebGPUFull', 'its helper did not start');
+                window.location.reload();
+                return;
+            }
             console.error('[evio-ext] the patched game bundle failed to start (' + why + '); reloading without the extension\'s changes');
             writeStore('localStorage', BAD_BUNDLE_KEY, info.fingerprint);
             // One automatic reload per bundle and tab, so this can never loop.
@@ -1165,7 +1226,15 @@
                     return;
                 }
                 setCompat('ok', info);
-                injectPatched(text, info);
+                // (webgpu/client.js, if the setting is on: whether this browser can draw with WebGPU)
+                const missing = helperPatches.filter((p) => countOf(text, p.from) !== 1).map((p) => p.name);
+                const able = window.__EVIO_HELPER__;
+                if (!able) { injectPatched(text, info); return; }
+                if (missing.length) console.warn('[evio-ext] ev.io\'s whole client stays loaded: ' + missing.join(', '));
+                return Promise.race([able, new Promise((done) => setTimeout(done, 9000, false))]).then((yes) => {
+                    if (yes && !missing.length) window.__EVIO_LITE__ = true;
+                    injectPatched(text, info);
+                });
             })
             .catch((err) => {
                 console.error('[evio-ext] bundle fetch/check failed, loading original', err);

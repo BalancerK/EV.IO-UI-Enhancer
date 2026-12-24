@@ -40,7 +40,8 @@ WEBGPU ACCELERATOR (EXPERIMENTAL)
 • An optional game client that draws ev.io with WebGPU. Off by default: turn it on in the game's
   Settings, under Experimental Features, and refresh.
 • Follows your ev.io settings, and can lower its quality by itself on a slow graphics card.
-• F8 goes back to ev.io's own client at any time, which also takes over if something goes wrong.
+• F8 refreshes the page into ev.io's own client at any time, which also takes over if something
+  goes wrong.
 • Needs a browser and graphics card with WebGPU. How much faster it is depends on your PC.
 
 ALSO
@@ -109,8 +110,8 @@ Privacy policy URL: link to `store/PRIVACY.md` on GitHub
    lobby (bots can be added in quick admin).
 4. The game's **Settings** menu has an "EV.IO UI Enhancer" section.
 5. There, under **Experimental Features**, turn on **WebGPU accelerator** and press **Refresh now**.
-   Join a match: the accelerator plays. **F3** shows its debug log, **F8** goes back to ev.io's own
-   client. A computer without WebGPU shows a message instead.
+   Join a match: the accelerator plays. **F3** shows its debug log, **F8** refreshes the page into
+   ev.io's own client. A computer without WebGPU shows a message instead.
 
 No account or login is needed.
 

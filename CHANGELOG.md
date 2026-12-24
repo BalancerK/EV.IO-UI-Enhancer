@@ -11,9 +11,11 @@ plays ev.io in place of the game's own:
   resolution and frame cap.
 - With ev.io's **Auto Resolution** on, a slow graphics card first loses anti-aliasing and then some
   resolution, and gets both back when there is room.
-- **F8** goes back to ev.io's own client, and to ours again. **F3** shows a debug log with the frame
+- It draws and plays from the moment you open ev.io. The game's own client only handles login, menus,
+  matchmaking and chat, so it no longer keeps a second copy of the map in graphics memory.
+- **F8** refreshes the page into ev.io's own client, in the same match, and back again. **F3** shows a debug log with the frame
   rate, graphics time, resolution and anti-aliasing.
-- ev.io's own client takes over if anything goes wrong: no WebGPU, a new ev.io version, data the
+- ev.io's own client takes over (with a refresh, if you were playing) if anything goes wrong: no WebGPU, a new ev.io version, data the
   accelerator does not know, or a reset of the graphics driver.
 
 **Lobby list**

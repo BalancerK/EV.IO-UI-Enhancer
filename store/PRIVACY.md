@@ -12,7 +12,8 @@ and no developer-run user database. This page explains what data it handles and 
 - Copies of ev.io's public game files (maps, pictures, sounds), in your browser's cache storage, so
   the game loads faster. This is on by default. You can turn it off and clear the files in the
   game's Settings menu.
-- Whether the game-file cache and the WebGPU accelerator are on, in ev.io's own page storage.
+- Whether the game-file cache and the WebGPU accelerator are on, in ev.io's own page storage. After F8
+  or a fault, also a note for the next page load that ev.io's own client should play, and why.
 
 None of this leaves your computer.
 
