@@ -29,8 +29,8 @@ have no browser equivalent are handled two ways:
   in-file with `performance.now()` (already millisecond-scale, no conversion needed) and a
   `setTimeout(fn, 0)` fallback.
 - `map_loader.js` IS ported, and supports the full ~50-map catalogue (`maps.json`, bundled
-  directly rather than read from disk) — not just the one map `physics_world.js` loads by default
-  at boot (Bishop). There's no filesystem to cache a downloaded `.evmap` into, so it uses the
+  directly rather than read from disk) — not just the one map a hosted
+  game starts on (Bishop, fetched the same way when hosting starts; no map file is in the extension). There's no filesystem to cache a downloaded `.evmap` into, so it uses the
   browser's Cache Storage API (`caches.open`/`.match`/`.put`) in place of the Node server's disk
   cache; everything else (fetch, parse, build the physics world, resolve spawns) is identical.
   Switching maps works mid-session via the admin panel's map dropdown, same as the Node server.

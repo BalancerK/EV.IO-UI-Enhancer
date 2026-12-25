@@ -18560,7 +18560,6 @@ var EvioSim = (() => {
 
   // sim/physics_world.js
   var THREE = physics_extracted_default._THREE;
-  var EVMAP_URL = chrome.runtime.getURL("sim/default_map.evmap");
   var EvReader = class {
     // buf must be a Uint8Array (e.g. new Uint8Array(await (await fetch(...)).arrayBuffer())).
     // Node's Buffer has no equivalent outside Node, so this reads through a DataView instead —
@@ -19040,16 +19039,6 @@ var EvioSim = (() => {
       groupIds: geo.groupIds
     };
   }
-  async function loadBishopGeometry() {
-    console.log("[physics] Fetching default_map.evmap ...");
-    const res = await fetch(EVMAP_URL);
-    if (!res.ok) throw new Error("[physics] default_map.evmap not found at " + EVMAP_URL + " (http " + res.status + ")");
-    const buf2 = new Uint8Array(await res.arrayBuffer());
-    console.log("[physics] Parsing default_map.evmap ...");
-    const rdr = new EvReader(buf2);
-    const evmap = parseEvmap(rdr);
-    return _geometryFromEvmap(evmap, "default_map.evmap");
-  }
   function _geometryFromEvmap(evmap, label) {
     const vertsArr = [], idxsArr = [], groupsArr = [];
     walkScene(evmap, evmap.sceneRoot, IDENTITY, vertsArr, idxsArr, groupsArr);
@@ -19178,7 +19167,7 @@ var EvioSim = (() => {
     return good;
   }
   var _world = null;
-  var _gameSettings = null;
+  var _gameSettings = physics_extracted_default.makeGameSettings();
   var _spawnPoints = null;
   var _teleporters = [];
   var _brCircle = null;
@@ -19190,14 +19179,13 @@ var EvioSim = (() => {
   var _indices = null;
   var _groupIds = null;
   var _resolveReady;
-  var _rejectReady;
-  var ready = new Promise((resolve, reject) => {
+  var ready = new Promise((resolve) => {
     _resolveReady = resolve;
-    _rejectReady = reject;
   });
-  async function _init() {
-    try {
-      const { vertices, indices, groupIds, spawns, teleporters, navmesh, pickupPoints, objectivePoints, bombSites } = await loadBishopGeometry();
+  async function _init(getBytes) {
+    const buf2 = _world ? null : await getBytes();
+    if (!_world) {
+      const { vertices, indices, groupIds, spawns, teleporters, navmesh, pickupPoints, objectivePoints, bombSites } = parseEvmapBuffer(buf2, "Bishop");
       _bombSites = bombSites || [];
       _objectivePoints = objectivePoints || [];
       _spawnPoints = spawns;
@@ -19209,16 +19197,19 @@ var EvioSim = (() => {
       _groupIds = groupIds;
       const geom = physics_extracted_default.classifyGeometry(vertices, indices, groupIds);
       _world = physics_extracted_default.buildPhysicsWorld(geom, 100);
-      _gameSettings = physics_extracted_default.makeGameSettings();
-      _spawnPoints = resolveSpawnsToFloor(_world, _spawnPoints, "default_map.evmap");
-      console.log("[physics] Physics world ready");
-      _resolveReady({ world: _world, gameSettings: _gameSettings, spawnPoints: _spawnPoints });
-    } catch (err) {
-      console.error("[physics] FAILED:", err.message);
-      _rejectReady(err);
+      _spawnPoints = resolveSpawnsToFloor(_world, _spawnPoints, "Bishop");
     }
+    console.log("[physics] Physics world ready");
+    _resolveReady({ world: _world, gameSettings: _gameSettings, spawnPoints: _spawnPoints });
   }
-  _init();
+  var _loading = null;
+  function load(getBytes) {
+    if (!_loading) _loading = _init(getBytes).catch((err) => {
+      _loading = null;
+      throw err;
+    });
+    return _loading;
+  }
   function setActiveWorld({ world, spawns, teleporters, navmesh, pickupPoints, objectivePoints, bombSites, brCircle, vertices, indices, groupIds, name }) {
     if (!world) throw new Error("setActiveWorld: no world");
     _world = world;
@@ -19239,6 +19230,7 @@ var EvioSim = (() => {
   var _activeMapName = "Bishop";
   var physics_world_default = {
     ready,
+    load,
     resolveSpawnsToFloor,
     buildWorldFromEvmapBuffer,
     parseEvmapBuffer,
@@ -22356,6 +22348,7 @@ var EvioSim = (() => {
     clearTestMap: () => clearTestMap,
     ensureExtraMaps: () => ensureExtraMaps,
     fetchEvmap: () => fetchEvmap,
+    fetchStartMap: () => fetchStartMap,
     findMap: () => findMap,
     listMaps: () => listMaps,
     loadMap: () => loadMap,
@@ -22522,6 +22515,20 @@ var EvioSim = (() => {
     const buf2 = new Uint8Array(await res.arrayBuffer());
     console.log(`[evio-ext] map-loader: downloaded ${url.split("/").pop()} (${(buf2.length / 1048576).toFixed(1)} MB in ${Date.now() - t0} ms)`);
     return { buf: buf2, fromCache: false };
+  }
+  var START_MAP = "Bishop";
+  var START_MAP_TRIES = 3;
+  async function fetchStartMap() {
+    const url = findMap(START_MAP).evmapUrl;
+    for (let i2 = 1; ; i2++) {
+      try {
+        return (await fetchEvmap(url)).buf;
+      } catch (err) {
+        console.warn(`[evio-ext] map-loader: ${START_MAP} not loaded, try ${i2} of ${START_MAP_TRIES}: ${err && err.message || err}`);
+        if (i2 >= START_MAP_TRIES) throw err;
+        await new Promise((r2) => setTimeout(r2, 700 * i2));
+      }
+    }
   }
   async function loadMap(idOrTitleOrUrl) {
     await ensureExtraMaps();
@@ -24084,7 +24091,7 @@ var EvioSim = (() => {
     def: "",
     category: "Gameplay",
     label: "Map to load at startup",
-    desc: "Set automatically whenever you switch maps from the dashboard. Empty = the bootstrap map (default_map.evmap). A title or id from the map list."
+    desc: "Set automatically whenever you switch maps from the dashboard. Empty = the bootstrap map (Bishop). A title or id from the map list."
   }, (v2) => {
     STARTUP_MAP = v2;
   });
@@ -35497,22 +35504,28 @@ ${match.mapThumbUrl || ""}`;
         console.error(`[evio-local] GC observer failed to start (diagnostic only, non-fatal): ${err.message}`);
       }
     }
-    _live.readyPromise = physics_world_default.ready.then(() => ensureExtraMaps()).then(loadStartupMap).then(() => {
-      console.log("[evio-local] extracted physics world ready \u2014 starting server");
-      startServer();
-      reconcileBotCount();
-      reconcileSwordBotCount();
-      _maybeStartAdmin();
-      _maybeStartHealth();
-    }).catch((err) => {
-      console.error("[evio-local] bishop physics world failed to load:", err);
-      console.error("[evio-local] falling back to hand-rolled sim \u2014 starting server anyway");
-      startServer();
-      reconcileBotCount();
-      reconcileSwordBotCount();
-      _maybeStartAdmin();
-      _maybeStartHealth();
+    _live.readyPromise = physics_world_default.load(fetchStartMap).then(afterFirstMap, (err) => {
+      _bootServerCalled = false;
+      throw new Error(`the first map could not be loaded from ev.io (${err && err.message || err})`);
     });
+    function afterFirstMap() {
+      return ensureExtraMaps().then(loadStartupMap).then(() => {
+        console.log("[evio-local] extracted physics world ready \u2014 starting server");
+        startServer();
+        reconcileBotCount();
+        reconcileSwordBotCount();
+        _maybeStartAdmin();
+        _maybeStartHealth();
+      }).catch((err) => {
+        console.error("[evio-local] the server did not start cleanly:", err);
+        console.error("[evio-local] starting it again without the saved map");
+        startServer();
+        reconcileBotCount();
+        reconcileSwordBotCount();
+        _maybeStartAdmin();
+        _maybeStartHealth();
+      });
+    }
     return _live.readyPromise;
   }
   var serverExports = {

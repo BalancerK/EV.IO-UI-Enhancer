@@ -11,7 +11,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
 
 // Everything the manifest and the scripts load. sim/bundle.js carries the simulation (three.js,
-// the weapon/map tables) built in; only the default map is fetched separately (getURL).
+// the weapon/map tables) built in; maps come from ev.io when a lobby is hosted.
 const FILES = [
   'manifest.json',
   'background.js',
@@ -23,7 +23,6 @@ const FILES = [
   'admin.html',
   'admin.js',
   'sim/bundle.js',
-  'sim/default_map.evmap',
   // the WebGPU accelerator (built by EV.IO-Client: npm run build:extension) and the movement code it loads
   'webgpu/client.js',
   'webgpu/live-worker.js',

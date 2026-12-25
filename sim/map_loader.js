@@ -204,6 +204,19 @@ async function fetchEvmap(url) {
   return { buf, fromCache: false };
 }
 
+/** The first map's bytes, for a hosted game that starts: from the cache or ev.io, up to three tries. */
+const START_MAP = 'Bishop', START_MAP_TRIES = 3;
+async function fetchStartMap() {
+  const url = findMap(START_MAP).evmapUrl;
+  for (let i = 1; ; i++) {
+    try { return (await fetchEvmap(url)).buf; } catch (err) {
+      console.warn(`[evio-ext] map-loader: ${START_MAP} not loaded, try ${i} of ${START_MAP_TRIES}: ${(err && err.message) || err}`);
+      if (i >= START_MAP_TRIES) throw err;
+      await new Promise((r) => setTimeout(r, 700 * i));
+    }
+  }
+}
+
 /**
  * Load a map and build its collision world. Resolves to
  * { map, world, spawns, teleporters, navmesh, pickupPoints, vertices, indices, groupIds, tris, fromCache, buildMs }.
@@ -305,5 +318,5 @@ async function cachedMaps() {
   return listMaps().filter((m) => cachedUrls.has(m.evmapUrl));
 }
 
-export { listMaps, findMap, loadMap, fetchEvmap, cachedMaps, refreshExtraMaps, ensureExtraMaps, parseExtraList,
+export { listMaps, findMap, loadMap, fetchEvmap, fetchStartMap, cachedMaps, refreshExtraMaps, ensureExtraMaps, parseExtraList,
   buildTestMap, setTestMap, clearTestMap, testMapBytes, activeTestMap, testMapUrl, TEST_MAP_MAX_BYTES };

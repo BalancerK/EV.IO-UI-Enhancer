@@ -60,10 +60,8 @@ const netlib = self.netlib;
 //
 // importScripts() CANNOT be deferred to startHosting() or any other later event — Chrome only
 // allows it during a service worker's initial, synchronous top-level evaluation; calling it later
-// throws "NetworkError: ... failed to load" (confirmed live). So the bundle itself, and the
-// physics-world evmap fetch+parse its own module-level code triggers, load unconditionally here,
-// same as before. That's a one-time, bounded cost (sub-second), not the thing actually worth
-// avoiding.
+// throws "NetworkError: ... failed to load" (confirmed live). So the bundle itself loads
+// unconditionally here. The first map does not: it comes from ev.io when hosting starts (bootServer).
 //
 // What IS worth avoiding, and CAN be deferred (it's just a function call, not importScripts()):
 // game_server.js's own tick scheduler + heartbeat sweep. Its top-level code no longer auto-starts
@@ -76,7 +74,7 @@ const physicsWorld = sim.physicsWorld;
 
 physicsWorld.ready
     .then(() => console.log('[evio-ext] physics world ready:', physicsWorld.spawnPoints.length, 'spawns'))
-    .catch((err) => console.error('[evio-ext] physics world failed to load', err));
+    .catch(() => {});
 
 function ensureGameServerStarted() {
     return sim.gameServer.bootServer();
@@ -707,13 +705,16 @@ async function startHosting({ isPublic, region }) {
     // Starts the tick scheduler/heartbeat sweep now rather than waiting for the host to actually
     // click into their own lobby — bootServer() is idempotent, so by the time they do this is a
     // no-op instead of a delay on their first join.
-    ensureGameServerStarted();
+    // (it also loads the first map, from ev.io the first time: awaited below, before the lobby is listed)
+    const started = ensureGameServerStarted();
+    started.catch((err) => console.error('[evio-ext] game server failed to start', err));
     const cfg = await getHostingConfig();
     if (!cfg.signalingUrl) {
         return { ok: false, error: 'no signaling URL configured — set one in the hosting panel first' };
     }
 
     try {
+        await started;
         // The actual netlib Network/lobby creation happens in the offscreen document (see its own
         // top comment, and OFFSCREEN_PORT_NAME's, for why) — host:create there both advertises
         // the lobby AND wires up its own network.on('connected'/'disconnected'/'message',...),

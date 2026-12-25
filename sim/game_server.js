@@ -1487,12 +1487,12 @@ let MAP_ROTATION = S.define({
 // The map chosen from the dashboard, remembered across restarts. switchMap() writes this on every
 // successful switch and the boot path loads it before accepting connections, so a restart (which
 // deploy/sync.sh does on every deploy) does not drop the server back onto the bootstrap map.
-// Empty = whatever physics_world.js parsed at load, i.e. default_map.evmap.
+// Empty = whatever physics_world.js parsed at load, i.e. Bishop.
 let STARTUP_MAP = S.define({
   key: "startupMap", env: "EVIO_STARTUP_MAP", type: "string", def: "",
   category: "Gameplay", label: "Map to load at startup",
   desc: "Set automatically whenever you switch maps from the dashboard. Empty = the bootstrap map "
-      + "(default_map.evmap). A title or id from the map list.",
+      + "(Bishop). A title or id from the map list.",
 }, (v) => { STARTUP_MAP = v; });
 
 let ROUNDS_ENABLED = S.define({
@@ -15554,12 +15554,11 @@ let _bootServerCalled = false;
 function bootServer() {
   if (_bootServerCalled) return _live.readyPromise;
   _bootServerCalled = true;
-  // Wait for the bishop physics world (evmap geometry → capsule world) to finish
-  // loading before accepting connections.  bpw.ready resolves in < 1 s (evmap parse
-  // + Qart4qz build).  Players that connect while the world is still loading would
-  // fall back to the hand-rolled sim, but waiting avoids that edge case entirely.
+  // Wait for the first map (from ev.io, or the cache after the first time) and its physics world
+  // before accepting connections. Without it there is no lobby: the start fails with the reason,
+  // and the next try to host starts over.
   // Restore the remembered map BEFORE the socket opens. Doing it after would mean the first players
-  // to connect get bootstrapped onto default_map.evmap and then yanked through a generation bump.
+  // to connect get bootstrapped onto the first map and then yanked through a generation bump.
   // There are no sessions yet, so switchMap's respawn/re-bootstrap pass is a no-op over an empty map.
   async function loadStartupMap() {
     const want = S.get("startupMap");
@@ -15625,8 +15624,11 @@ function bootServer() {
   // this chain's own .then(loadStartupMap) continuation reaches startServer(). Awaiting this
   // specific promise instead is the only correct way to know _live.handleConnection exists yet.
   // Load the hosted extra-maps list before resolving the startup map, so a map from it is found.
-  _live.readyPromise = bpw.ready
-    .then(() => mapLoader.ensureExtraMaps())
+  _live.readyPromise = bpw.load(mapLoader.fetchStartMap).then(afterFirstMap, (err) => {
+    _bootServerCalled = false;
+    throw new Error(`the first map could not be loaded from ev.io (${(err && err.message) || err})`);
+  });
+  function afterFirstMap() { return mapLoader.ensureExtraMaps()
     .then(loadStartupMap)
     .then(() => {
       console.log("[evio-local] extracted physics world ready — starting server");
@@ -15641,14 +15643,14 @@ function bootServer() {
       _maybeStartHealth();
     })
     .catch((err) => {
-      console.error("[evio-local] bishop physics world failed to load:", err);
-      console.error("[evio-local] falling back to hand-rolled sim — starting server anyway");
+      console.error("[evio-local] the server did not start cleanly:", err);
+      console.error("[evio-local] starting it again without the saved map");
       startServer();
       reconcileBotCount();
       reconcileSwordBotCount();
       _maybeStartAdmin();
       _maybeStartHealth();
-    });
+    }); }
   return _live.readyPromise;
 }
 

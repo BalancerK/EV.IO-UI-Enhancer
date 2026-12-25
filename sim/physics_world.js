@@ -1,17 +1,18 @@
 /**
  * physics_world.js — ported for the browser-extension host (see ../sim/README.md).
  *
- * Loads the bootstrap map (default_map.evmap), builds the extracted-physics
- * collision world, and exports the shared instances used by background.js.
+ * Builds the extracted-physics collision world of the first map (Bishop), and exports the shared
+ * instances used by background.js.
  *
- * Ported from the Node version: fs.readFileSync -> fetch() (map loading is now async off the
- * extension's own packaged default_map.evmap, same bytes, not re-fetched from ev.io), and
- * EvReader's Node Buffer methods -> DataView (Buffer doesn't exist outside Node). Nothing about
+ * Ported from the Node version: the map file is not part of the extension. game_server.js hands its
+ * bytes to load() when hosting starts, from ev.io or map_loader.js's cache (never on a mere wake of
+ * the service worker). EvReader's Node Buffer methods -> DataView (Buffer doesn't exist outside Node). Nothing about
  * the actual parsing/collision logic changed.
  *
  * Usage:
  *   import bpw from './physics_world.js';
- *   await bpw.ready;            // wait for async load (resolves once)
+ *   await bpw.load(getBytes);   // the first map; rejects if it cannot be had, and may be called again
+ *   bpw.ready                   // resolves once a first map is there
  *   bpw.world                   // Qa34k8v physics world
  *   bpw.gameSettings            // Qsvkg5s settings (Qq5sl76=1)
  *   bpw.spawnPoints             // [{x,y,z,yaw},...]  (from the evmap, seated on the floor)
@@ -21,7 +22,6 @@
 
 import phys from './physics_extracted.js';
 const THREE    = phys._THREE;
-const EVMAP_URL = chrome.runtime.getURL('sim/default_map.evmap');
 
 // ── EvReader (the .evmap binary format the ev.io client parses) ────────────
 
@@ -341,17 +341,6 @@ function buildWorldFromEvmapBuffer(buf, label) {
            vertices: geo.vertices, indices: geo.indices, groupIds: geo.groupIds };
 }
 
-async function loadBishopGeometry() {
-  console.log('[physics] Fetching default_map.evmap ...');
-  const res = await fetch(EVMAP_URL);
-  if (!res.ok) throw new Error('[physics] default_map.evmap not found at '+EVMAP_URL+' (http '+res.status+')');
-  const buf = new Uint8Array(await res.arrayBuffer());
-  console.log('[physics] Parsing default_map.evmap ...');
-  const rdr=new EvReader(buf);
-  const evmap=parseEvmap(rdr);
-  return _geometryFromEvmap(evmap, 'default_map.evmap');
-}
-
 // Bot pathfinding needs BOTH the navmesh graph and the teleporters (portals are extra graph edges
 // for maps whose navmesh has more than one connected component — see navmesh_pathfinder.js), so
 // both are carried alongside the collision geometry rather than fetched separately per map.
@@ -499,7 +488,7 @@ function resolveSpawnsToFloor(world, spawns, label) {
 // ── Build and cache physics world ─────────────────────────────────────────
 
 let _world = null;
-let _gameSettings = null;
+const _gameSettings = phys.makeGameSettings();   // Qq5sl76 = 1 (bundle default)
 let _spawnPoints = null;
 let _teleporters = [];
 let _brCircle = null;        // battle royale starting zone { x, z, r }, or null
@@ -510,21 +499,21 @@ let _navmesh = [];       // waypoint graph nodes: { x, y, z, links:[nodeIdx...],
 let _vertices = null;   // Float32Array — raw world-space vertices (exported for test use)
 let _indices  = null;   // Uint32Array  — raw triangle indices
 let _groupIds = null;   // Uint32Array  — per-triangle collision group (node Qti0m6q)
-let _resolveReady, _rejectReady;
+let _resolveReady;
 
 /** Promise that resolves when the physics world is ready. */
-const ready = new Promise((resolve, reject) => {
-  _resolveReady = resolve; _rejectReady = reject;
-});
+const ready = new Promise((resolve) => { _resolveReady = resolve; });
 
-async function _init() {
-  try {
+async function _init(getBytes) {
+  // (a map chosen in the dashboard before this one is there stays)
+  const buf = _world ? null : await getBytes();
+  if (!_world) {
     // Spawns come from the EVMAP. (The old bishop_heightmap.json spawn list is deleted.) It stored
     // without the X negation the collision geometry gets, so they are MIRRORED relative to the
     // world: probing every spawn against the real collider, the negated set seats 35/35 within
     // 1.5u of its own Y (mean error 0.21u) versus 23/35 (mean 2.08u) un-negated. Gravity hid it —
     // players fell to a floor anyway — but it is why some spawns felt wrong.
-    const { vertices, indices, groupIds, spawns, teleporters, navmesh, pickupPoints, objectivePoints, bombSites } = await loadBishopGeometry();
+    const { vertices, indices, groupIds, spawns, teleporters, navmesh, pickupPoints, objectivePoints, bombSites } = parseEvmapBuffer(buf, 'Bishop');
     _bombSites = bombSites || [];
     _objectivePoints = objectivePoints || [];
     _spawnPoints = spawns;
@@ -546,22 +535,19 @@ async function _init() {
     // cell-by-cell, so a mismatched resolution tests a different triangle set per query →
     // systematic small collision divergence across the whole map (wall-jump drift).
     _world      = phys.buildPhysicsWorld(geom, 100);
-    _gameSettings = phys.makeGameSettings();   // Qq5sl76 = 1 (bundle default)
-    _spawnPoints = resolveSpawnsToFloor(_world, _spawnPoints, 'default_map.evmap');
-
-    console.log('[physics] Physics world ready');
-    _resolveReady({ world: _world, gameSettings: _gameSettings, spawnPoints: _spawnPoints });
-  } catch (err) {
-    console.error('[physics] FAILED:', err.message);
-    _rejectReady(err);
+    _spawnPoints = resolveSpawnsToFloor(_world, _spawnPoints, 'Bishop');
   }
+  console.log('[physics] Physics world ready');
+  _resolveReady({ world: _world, gameSettings: _gameSettings, spawnPoints: _spawnPoints });
 }
 
-// Kick off loading. No setImmediate (Node-only, doesn't exist here) needed to defer this for
-// callers to attach .then/.catch first — `ready` is already constructed above, and _init is
-// async with its first real work behind an `await fetch(...)`, which yields immediately, so a
-// direct call here is already safe for any .then() attached right after this module loads.
-_init();
+let _loading = null;
+/** Builds the first map's world from the bytes getBytes() resolves to. Once: later calls get the same
+ *  promise, except after a failure, when the next call tries again. */
+function load(getBytes) {
+  if (!_loading) _loading = _init(getBytes).catch((err) => { _loading = null; throw err; });
+  return _loading;
+}
 
 // ── Exports ──────────────────────────────────────────────────────────────
 
@@ -597,6 +583,7 @@ let _activeMapName = 'Bishop';
 
 export default {
   ready,
+  load,
   resolveSpawnsToFloor,
   buildWorldFromEvmapBuffer,
   parseEvmapBuffer,

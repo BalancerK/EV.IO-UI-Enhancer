@@ -26,6 +26,8 @@ plays ev.io in place of the game's own:
 
 **Fixes**
 
+- Hosted lobbies get their first map from ev.io when you start hosting; the extension no longer carries a map file. If it cannot
+  be loaded, hosting says why and can be tried again.
 - Custom lobbies: recoil no longer drifts from the server's while you keep firing.
 - Custom lobbies: walking down a slope no longer makes your position jump by a few centimetres.
 - Custom lobbies: no more snapping when you slide along some walls.
