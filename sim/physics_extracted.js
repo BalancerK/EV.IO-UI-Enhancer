@@ -140,24 +140,34 @@ var ed = {
   // the per-cast cost table Qoxvbp3 — cost = Qoxvbp3[level-1], so more points = cheaper =
   // more banked charges (3 points → cost .333 → 3 teleports from a full 1.0 timer).
   Qvxae88:  function(abilityType){ return abilityType === 0 ? { sessionId: 0, Qoxvbp3: [1, 0.5, 0.333, 0.25, 0.2] } : undefined; },
-  // Per-cast cost from the player's allocated points (playerState.weaponStateArray[sessionId]).
-  // No array bridged → legacy cost 1. Not equipped (level 0) → 0 (Q94ze8t blocks it anyway).
-  Qai8iwi:  function(playerState, abilityDef){
-    var arr = playerState && playerState.weaponStateArray;
+  // The allocated points: the server's array, or the player state's own abilityBuild (a client's copy).
+  _build:   function(ps){ return ps ? ps.weaponStateArray || ps.Q3i8qs3 : undefined; },
+  // The client's getEnergyCostForPlayer (1-7-1): cost by level; a mode's energyCostMod, else a fifth in god
+  // mode. No build at all → legacy cost 1. Not equipped (level 0) → 0 (Q94ze8t blocks it anyway).
+  Qai8iwi:  function(playerState, abilityDef, gameCfg){
+    var arr = ed._build(playerState);
     var sid = (abilityDef && abilityDef.sessionId) || 0;
-    if (!Array.isArray(arr)) return 1;
+    if (!arr) return 1;
     var level = arr[sid] | 0;
     if (level <= 0) return 0;
     var costs = (abilityDef && abilityDef.Qoxvbp3) || [1];
-    return costs[Math.min(level - 1, costs.length - 1)];
+    var cost = costs[Math.min(level - 1, costs.length - 1)];
+    if (gameCfg && typeof gameCfg.energyCostMod === 'number') return cost * gameCfg.energyCostMod;
+    return playerState.Qlmde40 ? cost * 0.2 : cost;
   },
-  // Can use when the charge (Qctsdxd) covers the cost AND the ability is equipped.
-  Q94ze8t:  function(playerState, abilityDef){
-    var arr = playerState && playerState.weaponStateArray;
-    if (!Array.isArray(arr)) return playerState && playerState.Qctsdxd >= 1; // legacy (no loadout)
+  // The client's playerCanUseAbility for the teleport: equipped, charged, not carrying the flag (weapon 523),
+  // not holding a weapon without teleport (noTP), not crouching.
+  Q94ze8t:  function(playerState, abilityDef, gameCfg, weaponData){
+    var arr = ed._build(playerState);
+    if (!arr) return !!playerState && playerState.Qctsdxd >= 1; // legacy (no loadout)
     var sid = (abilityDef && abilityDef.sessionId) || 0;
     if ((arr[sid] | 0) <= 0) return false; // not equipped
-    return playerState.Qctsdxd >= ed.Qai8iwi(playerState, abilityDef);
+    if ((Number(playerState.Qctsdxd) || 0) < ed.Qai8iwi(playerState, abilityDef, gameCfg)) return false;
+    var flag = playerState.Qwf7j5k && playerState.Qwf7j5k[523];
+    if (flag && flag.Qwhw4u9 > 0) return false;
+    var weapon = weaponData && weaponData.dataById && weaponData.dataById[playerState.Qslw9vf];
+    if (weapon && weapon.noTP) return false;
+    return !playerState.Q2r3ysn;
   },
   Qdfn5u3:  function(){ return {}; },
   Qsgaut8:  function(){ return {}; },
@@ -4073,7 +4083,18 @@ function tickMovement(settings, playerState, rawFrames, world, gameState, gameCf
   // correctly fires on the first crouching frame after a sprint.
   //
   // rawFrames=null → Qxhk02k sees falsy e, clears accumulator → no keys held
-  const _prevState = { Q9t2fit: playerState.Q9t2fit };
+  //
+  // Official servers ask whether the player stood on the ground at the START of the previous tick too: a slide
+  // started the moment of landing gets no boost (six recorded official sessions: 292 boosts, all after two
+  // ticks on the ground or more; 127 slides one tick after landing, none boosted). groundedBefore is ours: the
+  // grounded flag before the tick before.
+  const _grounded = !!playerState.Q9t2fit;
+  const _prevState = { Q9t2fit: _grounded && playerState.groundedBefore !== false };
+  playerState.groundedBefore = _grounded;
+
+  // The cooldown and stamina refill (w) runs BEFORE the movement, as in the client's PlayerState.tick: a sprint
+  // waiting for its 0.15 of stamina starts on the tick that reaches it, not one later.
+  Zh.Q2cwf0f._w(settings, playerState);
   Zh.Q2cwf0f._g(
     settings,
     playerState,
@@ -4085,9 +4106,6 @@ function tickMovement(settings, playerState, rawFrames, world, gameState, gameCf
     gameCfg,
     weaponData
   );
-
-  // Also run the cooldown recharge tick (w function)
-  Zh.Q2cwf0f._w(settings, playerState);
 }
 
 /**

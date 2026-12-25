@@ -56,7 +56,8 @@ Not affiliated with or endorsed by ev.io.
 • New, experimental: the WebGPU accelerator, a game client written for speed. Off by default; turn it
   on in Settings → EV.IO UI Enhancer → Experimental Features.
 • Real ping for lobbies hosted in a browser.
-• Custom lobbies: steadier recoil while you keep firing.
+• Custom lobbies: steadier recoil while you keep firing, and no more position jumps walking downhill or
+  sliding along walls.
 
 ## What was new in 3.7
 

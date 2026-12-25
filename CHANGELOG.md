@@ -9,6 +9,8 @@ plays ev.io in place of the game's own:
   then starts by itself on every visit, in official rooms and custom lobbies.
 - It uses your own ev.io settings: keys, sensitivity, field of view, shadows, anti-aliasing,
   resolution and frame cap.
+- Made for weak PCs too: on a mini PC with an Intel N100 it plays at 55-60 fps most of the time, ev.io's own
+  client at 20-30 (shadows, anti-aliasing and environment effects off, Auto Resolution on).
 - With ev.io's **Auto Resolution** on, a slow graphics card first loses anti-aliasing and then some
   resolution, and gets both back when there is room.
 - It draws and plays from the moment you open ev.io. The game's own client only handles login, menus,
@@ -26,6 +28,7 @@ plays ev.io in place of the game's own:
 
 - Custom lobbies: recoil no longer drifts from the server's while you keep firing.
 - Custom lobbies: walking down a slope no longer makes your position jump by a few centimetres.
+- Custom lobbies: no more snapping when you slide along some walls.
 - Custom lobbies: at the end of a match the camera goes to the winner, not always to yourself.
 
 ## 3.7

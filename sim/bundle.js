@@ -14824,24 +14824,36 @@ var EvioSim = (() => {
     Qvxae88: function(abilityType) {
       return abilityType === 0 ? { sessionId: 0, Qoxvbp3: [1, 0.5, 0.333, 0.25, 0.2] } : void 0;
     },
-    // Per-cast cost from the player's allocated points (playerState.weaponStateArray[sessionId]).
-    // No array bridged → legacy cost 1. Not equipped (level 0) → 0 (Q94ze8t blocks it anyway).
-    Qai8iwi: function(playerState, abilityDef) {
-      var arr = playerState && playerState.weaponStateArray;
+    // The allocated points: the server's array, or the player state's own abilityBuild (a client's copy).
+    _build: function(ps2) {
+      return ps2 ? ps2.weaponStateArray || ps2.Q3i8qs3 : void 0;
+    },
+    // The client's getEnergyCostForPlayer (1-7-1): cost by level; a mode's energyCostMod, else a fifth in god
+    // mode. No build at all → legacy cost 1. Not equipped (level 0) → 0 (Q94ze8t blocks it anyway).
+    Qai8iwi: function(playerState, abilityDef, gameCfg) {
+      var arr = ed2._build(playerState);
       var sid = abilityDef && abilityDef.sessionId || 0;
-      if (!Array.isArray(arr)) return 1;
+      if (!arr) return 1;
       var level = arr[sid] | 0;
       if (level <= 0) return 0;
       var costs = abilityDef && abilityDef.Qoxvbp3 || [1];
-      return costs[Math.min(level - 1, costs.length - 1)];
+      var cost = costs[Math.min(level - 1, costs.length - 1)];
+      if (gameCfg && typeof gameCfg.energyCostMod === "number") return cost * gameCfg.energyCostMod;
+      return playerState.Qlmde40 ? cost * 0.2 : cost;
     },
-    // Can use when the charge (Qctsdxd) covers the cost AND the ability is equipped.
-    Q94ze8t: function(playerState, abilityDef) {
-      var arr = playerState && playerState.weaponStateArray;
-      if (!Array.isArray(arr)) return playerState && playerState.Qctsdxd >= 1;
+    // The client's playerCanUseAbility for the teleport: equipped, charged, not carrying the flag (weapon 523),
+    // not holding a weapon without teleport (noTP), not crouching.
+    Q94ze8t: function(playerState, abilityDef, gameCfg, weaponData) {
+      var arr = ed2._build(playerState);
+      if (!arr) return !!playerState && playerState.Qctsdxd >= 1;
       var sid = abilityDef && abilityDef.sessionId || 0;
       if ((arr[sid] | 0) <= 0) return false;
-      return playerState.Qctsdxd >= ed2.Qai8iwi(playerState, abilityDef);
+      if ((Number(playerState.Qctsdxd) || 0) < ed2.Qai8iwi(playerState, abilityDef, gameCfg)) return false;
+      var flag = playerState.Qwf7j5k && playerState.Qwf7j5k[523];
+      if (flag && flag.Qwhw4u9 > 0) return false;
+      var weapon = weaponData && weaponData.dataById && weaponData.dataById[playerState.Qslw9vf];
+      if (weapon && weapon.noTP) return false;
+      return !playerState.Q2r3ysn;
     },
     Qdfn5u3: function() {
       return {};
@@ -18334,7 +18346,10 @@ var EvioSim = (() => {
     if (!gameState.Qsvkg5s) gameState.Qsvkg5s = settings;
     if (!gameCfg) gameCfg = { name: "Deathmatch" };
     if (!weaponData) weaponData = makeWeaponData();
-    const _prevState = { Q9t2fit: playerState.Q9t2fit };
+    const _grounded = !!playerState.Q9t2fit;
+    const _prevState = { Q9t2fit: _grounded && playerState.groundedBefore !== false };
+    playerState.groundedBefore = _grounded;
+    Zh2.Q2cwf0f._w(settings, playerState);
     Zh2.Q2cwf0f._g(
       settings,
       playerState,
@@ -18348,7 +18363,6 @@ var EvioSim = (() => {
       gameCfg,
       weaponData
     );
-    Zh2.Q2cwf0f._w(settings, playerState);
   }
   function tickMovementSubFrames(settings, playerState, subFrames, world, gameState, gameCfg, weaponData) {
     if (!gameState) gameState = { Qbu40n9: 1, Qwhlcfo: 0 };
@@ -23451,6 +23465,18 @@ var EvioSim = (() => {
       vz: +ps2.Qyaswvo.z.toFixed(6),
       yaw: +ps2.Qqg4go0.toFixed(6),
       pitch: +ps2.Qcrzrpr.toFixed(6),
+      // Recoil state (pitchOffset, actionTickCounter, the three camera-recoil accumulators, zoom), for
+      // recoil parity: the client's prediction holds the same fields for the same client tick.
+      po: +(ps2.Qd0yy90 || 0).toFixed(6),
+      tsls: ps2.Qezh4wz,
+      kmin: +(ps2.Qq1azjr || 0).toFixed(6),
+      kmax: +(ps2.Qq1azd5 || 0).toFixed(6),
+      yos: +(ps2.Qm2pxgr || 0).toFixed(6),
+      z: ps2.Qgk2mcg ? 1 : 0,
+      fired: p2._firedTickMark === batch.clientTick ? 1 : 0,
+      ammo: p2.gunAmmo,
+      rl: p2.reloadTicks || 0,
+      rlt: ps2.Qv7w1q0,
       g: ps2.Q9t2fit ? 1 : 0,
       cr: ps2.Q2r3ysn ? 1 : 0,
       sp: ps2.Q2xg3ev ? 1 : 0,
@@ -24047,7 +24073,7 @@ var EvioSim = (() => {
     def: "https://ev.io/sites/default/files/maps/HUT8Bishop.evmap",
     category: "Gameplay",
     label: "Map rotation (comma-separated .evmap URLs)",
-    desc: "Cycled at each round start. DEFAULT IS BISHOP ONLY because the server's physics world is built from default_map.evmap \u2014 adding a map the server cannot simulate desyncs everyone."
+    desc: "Cycled at each round start. One map: no change. Each must be in the map list; the next one is loaded during the scoreboard."
   }, (v2) => {
     MAP_ROTATION = v2;
   });
@@ -24274,6 +24300,341 @@ var EvioSim = (() => {
   var WEAPON_PELLET_COUNT = _weaponDataMap("countProjectiles");
   var WEAPON_SPRAY_SPREAD = _weaponDataMap("sprayPatternSpread");
   var WEAPON_SPRAY_SPREAD_ADS = _weaponDataMap("sprayPatternSpreadADS");
+  var SHOT_COMPARE = define({
+    key: "shotCompare",
+    env: "EVIO_SHOT_COMPARE",
+    type: "bool",
+    def: false,
+    category: "Debug",
+    label: "Compare server-built shots with client rays",
+    desc: "Measurement only: on every hitscan shot, build the ray the server would fire itself and score it against the client's #SHOT# ray (origin, angle, same victim). Results in /api/status shotCompare and a console summary every 100 shots."
+  }, (v2) => {
+    SHOT_COMPARE = v2;
+  });
+  var SERVER_SHOT_ID = define({
+    key: "serverShotId",
+    env: "EVIO_SERVER_SHOT_ID",
+    type: "bool",
+    def: true,
+    category: "Combat",
+    label: "Build shot ids on the server",
+    desc: "Key hit events by the id the server derives (pellet:player:tick from the input packet) instead of the one in the client's #SHOT# message. Off = use the client's id."
+  }, (v2) => {
+    SERVER_SHOT_ID = v2;
+  });
+  function serverShotSidSuffix(p2, frames) {
+    const ps2 = p2._ps;
+    const pid = ps2 && ps2.Q7q6byi;
+    if (pid == null) return null;
+    const k2 = _firingFrameIndex(frames, !!p2._sendsFirePulse);
+    const per = p2._simFrameViewTicks;
+    const vt2 = k2 >= 0 && Array.isArray(per) && Number.isFinite(per[k2]) ? per[k2] : p2._simViewTick;
+    p2._shotTick = Number.isFinite(vt2) ? vt2 : null;
+    const perPrev = p2._simFramePrevViewTicks;
+    const pvt = k2 >= 0 && Array.isArray(perPrev) && Number.isFinite(perPrev[k2]) ? perPrev[k2] : NaN;
+    p2._fireViewTicks = Number.isFinite(vt2) ? { curr: vt2, prev: Number.isFinite(pvt) ? pvt : vt2, ct: p2._simClientTick } : null;
+    return Number.isFinite(vt2) ? `${pid}:${vt2}` : null;
+  }
+  function shotSid(shooter, clientRay, i2 = 0) {
+    if (SERVER_SHOT_ID && shooter._shotSidSuffix) return `${i2}:${shooter._shotSidSuffix}`;
+    if (!clientRay || !clientRay.sid) return null;
+    if (i2 === 0) return clientRay.sid;
+    const parsed = _parsePelletSid(clientRay.sid);
+    return parsed ? `${i2}:${parsed.suffix}` : clientRay.sid;
+  }
+  var _sidCompare = { total: 0, match: 0, byWeapon: {}, mismatches: [] };
+  function recordSidCompare(shooter, clientRay) {
+    if (!clientRay || !clientRay.sid || !shooter._shotSidSuffix) return;
+    const parsed = _parsePelletSid(clientRay.sid);
+    const ok = !!parsed && parsed.suffix === shooter._shotSidSuffix;
+    const w2 = _sidCompare.byWeapon[shooter.equippedWeaponId] || (_sidCompare.byWeapon[shooter.equippedWeaponId] = { total: 0, match: 0 });
+    _sidCompare.total++;
+    w2.total++;
+    if (ok) {
+      _sidCompare.match++;
+      w2.match++;
+    } else if (_sidCompare.mismatches.length < 20) _sidCompare.mismatches.push(`${clientRay.sid} vs ${shooter._shotSidSuffix}`);
+  }
+  var SHOT_AUTHORITY = define({
+    key: "shotAuthority",
+    env: "EVIO_SHOT_AUTHORITY",
+    type: "enum",
+    choices: ["server", "client"],
+    def: "server",
+    category: "Combat",
+    label: "Shot authority",
+    desc: `"server": shots are built by the server from the player's inputs (official model); the client's #SHOT# ray is only checked against it. "client": the client's ray decides.`
+  }, (v2) => {
+    SHOT_AUTHORITY = v2 === "client" ? "client" : "server";
+  });
+  var RAY_CHECK_MAX_DEG = define({
+    key: "rayCheckMaxDeg",
+    env: "EVIO_RAY_CHECK_MAX_DEG",
+    type: "number",
+    def: 1,
+    min: 0.05,
+    max: 45,
+    step: 0.05,
+    category: "Combat",
+    label: "Client ray check: max angle (deg)",
+    desc: "With shotAuthority=server, a client #SHOT# ray further than this from the server's ray is counted as a disagreement. An honest client is within ~0.05 deg normally and 0.35 deg at worst (measured in a jumping fight with deaths, with the respawn fire hold and the extension's 6b8 fix)."
+  }, (v2) => {
+    RAY_CHECK_MAX_DEG = v2;
+  });
+  var RAY_CHECK_MAX_ORIGIN = define({
+    key: "rayCheckMaxOrigin",
+    env: "EVIO_RAY_CHECK_MAX_ORIGIN",
+    type: "number",
+    def: 0.5,
+    min: 0.01,
+    max: 20,
+    step: 0.05,
+    category: "Combat",
+    label: "Client ray check: max origin gap (u)",
+    desc: "Likewise for where the ray starts (an honest client is within ~0.001 u)."
+  }, (v2) => {
+    RAY_CHECK_MAX_ORIGIN = v2;
+  });
+  function serverBuiltRay(shooter) {
+    if (SHOT_AUTHORITY !== "server" || !shooter._sendsFirePulse || !shooter._shotPre) return null;
+    return _candidateB(shooter, shooter._shotPre, shooter._shotTick);
+  }
+  function checkClientRay(shooter, clientRay, built, compareDir) {
+    if (!clientRay || !built) return;
+    const st2 = shooter._rayCheck || (shooter._rayCheck = { checks: 0, disagree: 0, worstDeg: 0, worstOrigin: 0, lastLogMs: 0 });
+    const origin = _dist(built.eye, { x: clientRay.ox, y: clientRay.oy, z: clientRay.oz });
+    const deg = compareDir ? _angleDeg(built.dir, { x: clientRay.dx, y: clientRay.dy, z: clientRay.dz }) : 0;
+    st2.checks++;
+    st2.worstDeg = Math.max(st2.worstDeg, deg);
+    st2.worstOrigin = Math.max(st2.worstOrigin, origin);
+    if (deg > RAY_CHECK_MAX_DEG || origin > RAY_CHECK_MAX_ORIGIN) {
+      st2.disagree++;
+      const now = Date.now();
+      if (now - st2.lastLogMs > 1e3) {
+        st2.lastLogMs = now;
+        console.warn(`[evio-anticheat] ${shooter._ownerSid || "?"} client ray disagrees with the server's: ${deg.toFixed(2)} deg, origin ${origin.toFixed(2)} u (weapon ${shooter.equippedWeaponId}; ${st2.disagree}/${st2.checks} shots so far). The server's ray was used.`);
+      }
+    }
+  }
+  var WEAPON_SPREAD_MIN = _weaponDataMap("spreadMin");
+  var WEAPON_SPREAD_MAX = _weaponDataMap("spreadMax");
+  var WEAPON_ZOOM_SPREAD_MOD = _weaponDataMap("zoomSpreadMod");
+  var WEAPON_SPREAD_MIN_ZOOM = _weaponDataMap("spreadMinZoom");
+  function clientHashString(e2) {
+    let t2 = 4022871197;
+    for (let a2 = 0; a2 < e2.length; a2++) {
+      let n3 = 0.02519603282416938 * (t2 += e2.charCodeAt(a2));
+      n3 -= t2 = n3 >>> 0;
+      t2 = (n3 *= t2) >>> 0;
+      t2 += 4294967296 * (n3 -= t2);
+    }
+    return 23283064365386963e-26 * (t2 >>> 0);
+  }
+  function clientRandOnDisc(seed) {
+    const n3 = clientHashString(seed), i2 = clientHashString("0" + seed), r2 = clientHashString("1" + seed);
+    const o2 = 2 * Math.PI * n3, s2 = i2 + r2, l2 = s2 > 1 ? 2 - s2 : s2;
+    return { x: l2 * Math.cos(o2), y: l2 * Math.sin(o2) };
+  }
+  function clientGetSpread(nid, st2, timeScale = 1, tier = 0) {
+    const max = WEAPON_SPREAD_MAX[nid];
+    let i2 = 0;
+    if (Number.isFinite(max) && max > 0) {
+      const zm = WEAPON_ZOOM_SPREAD_MOD[nid];
+      const o2 = st2.zooming && Number.isFinite(zm) ? zm : 1;
+      const mn2 = WEAPON_SPREAD_MIN[nid];
+      i2 = (Number.isFinite(mn2) ? mn2 : 1) * o2;
+      const l2 = st2.tslm * timeScale, s2 = st2.tsls * timeScale;
+      if (s2 <= 10) i2 = Math.max(i2, o2 * max * (9 - s2) / 10);
+      if (l2 >= 1) i2 = Math.max(i2, Math.min(1.33 * o2, 1) * max * 0.7 * (9 - l2) / 10);
+      if (!st2.grounded && !st2.zooming) i2 = Math.max(1.5 * max * Math.min(1.66 * o2, 1), 0.05);
+      const mz = WEAPON_SPREAD_MIN_ZOOM[nid];
+      i2 = Math.max(i2, Number.isFinite(mz) ? mz : 1);
+    }
+    if (tier > 0 && WEAPON_PRIMARY[nid]) {
+      if (st2.tsls / timeScale <= 10) i2 = 0.06 - 0.01 * tier;
+      if (st2.zooming) i2 *= 0.5;
+      if (i2 < 0) i2 = 0;
+    }
+    return i2;
+  }
+  function clientShotDir(nid, st2, tick, yaw, pitch, tier = 0) {
+    const u2 = clientGetSpread(nid, st2, 1, tier);
+    const c2 = clientRandOnDisc(String(10 * tick));
+    const x2 = u2 * c2.x, y2 = u2 * c2.y, z2 = -1, l2 = Math.hypot(x2, y2, z2);
+    return _rotateByYawPitch(x2 / l2, y2 / l2, z2 / l2, yaw, pitch);
+  }
+  function _firingFrameIndex(frames, pulse) {
+    if (!Array.isArray(frames)) return -1;
+    for (let k2 = 0; k2 < frames.length; k2++) {
+      const packed = Array.isArray(frames[k2]) && Array.isArray(frames[k2][1]) ? frames[k2][1] : null;
+      if (!packed) continue;
+      const has = (list2, a2) => Array.isArray(list2) && _boundedActions(list2).indexOf(a2) !== -1;
+      if (pulse ? has(packed[0], 18) || has(packed[1], 18) : has(packed[0], 5)) return k2;
+    }
+    return -1;
+  }
+  function captureShotPre(p2, frames) {
+    const ps2 = p2._ps;
+    if (!ps2 || !ps2.Qdsukt4) {
+      p2._shotPre = null;
+      return;
+    }
+    const k2 = _firingFrameIndex(frames, !!p2._sendsFirePulse);
+    let lookX = 0, lookY = 0, cum = 0, c2 = 1;
+    if (k2 >= 0) {
+      for (let j2 = 0; j2 <= k2; j2++) {
+        const f2 = frames[j2];
+        const d2 = Array.isArray(f2) && Array.isArray(f2[1]) ? f2[1][3] : null;
+        if (Array.isArray(d2)) {
+          lookX += Number(d2[0]) || 0;
+          lookY += Number(d2[1]) || 0;
+        }
+        cum += Number(f2 && f2[0]) || 0;
+      }
+      const c0 = Number(frames[k2][0]);
+      c2 = Number.isFinite(c0) ? c0 : 1;
+    }
+    const prev = p2._prevTickPos;
+    p2._shotPre = {
+      frameIndex: k2,
+      frameCount: Array.isArray(frames) ? frames.length : 0,
+      c: c2,
+      cum,
+      pos: { x: ps2.Qdsukt4.x, y: ps2.Qdsukt4.y, z: ps2.Qdsukt4.z },
+      prevPos: prev ? { x: prev.x, y: prev.y, z: prev.z } : null,
+      yaw: ps2.Qqg4go0,
+      pitch: ps2.Qcrzrpr,
+      pitchOffset: ps2.Qd0yy90 || 0,
+      crouching: !!ps2.Q2r3ysn,
+      scale: typeof ps2.scale === "number" && ps2.scale > 0 ? ps2.scale : 1,
+      lookX: lookX * LOOK_SCALE,
+      lookY: lookY * LOOK_SCALE,
+      spreadState: { tsls: ps2.Qezh4wz, tslm: ps2.Qezdgca, grounded: !!ps2.Q9t2fit, zooming: !!ps2.Qgk2mcg },
+      clientTick: p2._simClientTick,
+      viewTick: p2._simViewTick,
+      prevViewTick: p2._prevSimViewTick,
+      // Debug only (rayDebug): the tick's frames, every client list through the same cap as any other reader.
+      rawFrames: RAY_DEBUG && Array.isArray(frames) ? JSON.stringify(frames.slice(0, 16).map((f2) => {
+        const pk = Array.isArray(f2) && Array.isArray(f2[1]) ? f2[1] : [];
+        const list2 = (x2) => Array.isArray(x2) ? _boundedActions(x2) : null;
+        const look = Array.isArray(pk[3]) ? [Number(pk[3][0]) || 0, Number(pk[3][1]) || 0] : null;
+        return [Number(f2 && f2[0]), list2(pk[0]), list2(pk[1]), list2(pk[2]), look];
+      })) : null
+    };
+  }
+  function _candidateB(shooter, pre, tick) {
+    const c2 = pre.c;
+    const base = pre.prevPos || pre.pos;
+    const feet = { x: base.x + (pre.pos.x - base.x) * c2, y: base.y + (pre.pos.y - base.y) * c2, z: base.z + (pre.pos.z - base.z) * c2 };
+    const eye = { x: feet.x, y: feet.y + (pre.crouching ? CROUCH_EYE_Y : STAND_EYE_Y) * pre.scale, z: feet.z };
+    const yaw = pre.yaw + pre.lookX;
+    const pitch = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, pre.pitch + c2 * pre.pitchOffset + pre.lookY));
+    const nid = shooter.equippedWeaponId;
+    const tier = (shooter.weaponTiers && shooter.weaponTiers[nid]) | 0;
+    const dir = tick != null ? clientShotDir(nid, pre.spreadState, tick, yaw, pitch, tier) : physics_extracted_default.aimDirection(yaw, pitch);
+    const dirNoSpread = _rotateByYawPitch(0, 0, -1, yaw, pitch);
+    return { eye, dir, dirNoSpread, yaw, pitch, spread: clientGetSpread(nid, pre.spreadState, 1, tier) };
+  }
+  var _angleDeg = (a2, b2) => {
+    const la3 = Math.hypot(a2.x, a2.y, a2.z) || 1, lb = Math.hypot(b2.x, b2.y, b2.z) || 1;
+    const d2 = (a2.x * b2.x + a2.y * b2.y + a2.z * b2.z) / (la3 * lb);
+    return Math.acos(Math.max(-1, Math.min(1, d2))) * 180 / Math.PI;
+  };
+  var _dist = (a2, b2) => Math.hypot(a2.x - b2.x, a2.y - b2.y, a2.z - b2.z);
+  function _fitAlpha(pre, clientEye) {
+    if (!pre.prevPos) return null;
+    const eyeY = (pre.crouching ? CROUCH_EYE_Y : STAND_EYE_Y) * pre.scale;
+    const ax = pre.prevPos.x, ay = pre.prevPos.y + eyeY, az = pre.prevPos.z;
+    const bx = pre.pos.x - pre.prevPos.x, by = pre.pos.y - pre.prevPos.y, bz = pre.pos.z - pre.prevPos.z;
+    const L2 = bx * bx + by * by + bz * bz;
+    if (L2 < 1e-6) return null;
+    return ((clientEye.x - ax) * bx + (clientEye.y - ay) * by + (clientEye.z - az) * bz) / L2;
+  }
+  var SHOT_COMPARE_KEEP = 3e3;
+  var _shotCompare = { samples: [], total: 0 };
+  function recordShotCompare(shooter, clientRay, candA, candB, hits, pre, sidInfo) {
+    const cEye = { x: clientRay.ox, y: clientRay.oy, z: clientRay.oz };
+    const cDir = { x: clientRay.dx, y: clientRay.dy, z: clientRay.dz };
+    const cl2 = _yawPitchOf(cDir);
+    const victim = (h2) => h2 && h2.victimSid != null ? `${h2.victimSid}${h2.headshot ? "h" : ""}` : "-";
+    const s2 = {
+      wpn: shooter.equippedWeaponId,
+      oA: _dist(candA.eye, cEye),
+      oB: _dist(candB.eye, cEye),
+      aA: _angleDeg(candA.dir, cDir),
+      aB: _angleDeg(candB.dir, cDir),
+      aBns: _angleDeg(candB.dirNoSpread, cDir),
+      dYawB: Math.atan2(Math.sin(cl2.yaw - candB.yaw), Math.cos(cl2.yaw - candB.yaw)),
+      dPitchB: cl2.pitch - candB.pitch,
+      pitchOffset: pre.pitchOffset,
+      tsls: pre.spreadState.tsls,
+      lookY: pre.lookY,
+      spread: candB.spread,
+      c: pre.c,
+      cum: pre.cum,
+      fitC: _fitAlpha(pre, cEye),
+      frame: pre.frameIndex,
+      frames: pre.frameCount,
+      tickRel: sidInfo && Number.isFinite(sidInfo.tick) && Number.isFinite(pre.clientTick) ? sidInfo.tick - pre.clientTick : null,
+      viewRel: sidInfo && Number.isFinite(sidInfo.tick) && Number.isFinite(pre.viewTick) ? sidInfo.tick - pre.viewTick : null,
+      prevViewRel: sidInfo && Number.isFinite(sidInfo.tick) && Number.isFinite(pre.prevViewTick) ? sidInfo.tick - pre.prevViewTick : null,
+      sidTick: sidInfo ? sidInfo.tick : null,
+      ct: pre.clientTick,
+      vt: pre.viewTick,
+      pidMatch: sidInfo ? String(sidInfo.pid) === String(shooter._ps && shooter._ps.Q7q6byi) : null,
+      hit: victim(hits.client),
+      hitA: victim(hits.A),
+      hitB: victim(hits.B)
+    };
+    _shotCompare.samples.push(s2);
+    if (_shotCompare.samples.length > SHOT_COMPARE_KEEP) _shotCompare.samples.splice(0, _shotCompare.samples.length - SHOT_COMPARE_KEEP);
+    _shotCompare.total++;
+    if (RAY_DEBUG) {
+      console.log(`[evio-shotcmp] wpn=${s2.wpn} hit=${s2.hit} A:${s2.hitA} o=${s2.oA.toFixed(3)} a=${s2.aA.toFixed(3)}\xB0 B:${s2.hitB} o=${s2.oB.toFixed(3)} a=${s2.aB.toFixed(3)}\xB0 (no-spread ${s2.aBns.toFixed(3)}\xB0) c=${s2.c.toFixed(3)} fitC=${s2.fitC == null ? "-" : s2.fitC.toFixed(3)} tickRel=${s2.tickRel} pid=${s2.pidMatch} dPitchB=${(s2.dPitchB * 180 / Math.PI).toFixed(3)}\xB0 dYawB=${(s2.dYawB * 180 / Math.PI).toFixed(3)}\xB0 pOff=${s2.pitchOffset.toFixed(4)} tsls=${s2.tsls} lookY=${s2.lookY.toFixed(4)} frame=${s2.frame}/${s2.frames} sidTick=${s2.sidTick} ct=${s2.ct} vt=${s2.vt} g=${pre.spreadState.grounded ? 1 : 0} tslm=${pre.spreadState.tslm} spread=${s2.spread.toFixed(4)}`);
+    }
+    if (RAY_DEBUG && s2.aB > 0.1) console.log(`[evio-shotcmp-frames] ${pre.rawFrames} pre yaw ${pre.yaw.toFixed(5)} pitch ${pre.pitch.toFixed(5)} pOff ${pre.pitchOffset.toFixed(5)} B yaw ${candB.yaw.toFixed(5)} pitch ${candB.pitch.toFixed(5)} | client yaw ${cl2.yaw.toFixed(5)} pitch ${cl2.pitch.toFixed(5)}`);
+    if (_shotCompare.total % 100 === 0) console.log("[evio-shotcmp] " + JSON.stringify(shotCompareSummary()));
+  }
+  function shotCompareSummary() {
+    const all = _shotCompare.samples;
+    const q2 = (arr, p2) => {
+      const v2 = arr.filter(Number.isFinite).sort((a2, b2) => a2 - b2);
+      return v2.length ? +v2[Math.min(v2.length - 1, Math.floor(p2 * v2.length))].toFixed(4) : null;
+    };
+    const stat = (rows, k2) => ({ med: q2(rows.map((r2) => r2[k2]), 0.5), p90: q2(rows.map((r2) => r2[k2]), 0.9), max: q2(rows.map((r2) => r2[k2]), 1) });
+    const count = (rows, f2) => rows.filter(f2).length;
+    const byWeapon = {};
+    for (const r2 of all) (byWeapon[r2.wpn] = byWeapon[r2.wpn] || []).push(r2);
+    const out = {
+      shots: _shotCompare.total,
+      kept: all.length,
+      weapons: {},
+      shotIds: { matched: `${_sidCompare.match}/${_sidCompare.total}`, byWeapon: _sidCompare.byWeapon, mismatches: _sidCompare.mismatches }
+    };
+    for (const [w2, rows] of Object.entries(byWeapon)) {
+      const hitRows = rows.filter((r2) => r2.hit !== "-" || r2.hitA !== "-" || r2.hitB !== "-");
+      out.weapons[w2] = {
+        n: rows.length,
+        originA: stat(rows, "oA"),
+        originB: stat(rows, "oB"),
+        angleA: stat(rows, "aA"),
+        angleB: stat(rows, "aB"),
+        angleBNoSpread: stat(rows, "aBns"),
+        yawErrB: stat(rows.map((r2) => ({ v: Math.abs(r2.dYawB) * 180 / Math.PI })), "v"),
+        pitchErrB: stat(rows.map((r2) => ({ v: Math.abs(r2.dPitchB) * 180 / Math.PI })), "v"),
+        // Shots where any of the three rays touched a player: does the server's ray agree with the client's?
+        sameVictimA: hitRows.length ? `${count(hitRows, (r2) => r2.hitA === r2.hit)}/${hitRows.length}` : "0/0",
+        sameVictimB: hitRows.length ? `${count(hitRows, (r2) => r2.hitB === r2.hit)}/${hitRows.length}` : "0/0",
+        tickRel: Object.fromEntries([...new Set(rows.map((r2) => r2.tickRel))].map((t2) => [t2, count(rows, (r2) => r2.tickRel === t2)])),
+        viewRel: Object.fromEntries([...new Set(rows.map((r2) => r2.viewRel))].map((t2) => [t2, count(rows, (r2) => r2.viewRel === t2)])),
+        prevViewRel: Object.fromEntries([...new Set(rows.map((r2) => r2.prevViewRel))].map((t2) => [t2, count(rows, (r2) => r2.prevViewRel === t2)])),
+        playerIdMatches: `${count(rows, (r2) => r2.pidMatch === true)}/${rows.length}`,
+        cFitErr: stat(rows.filter((r2) => r2.fitC != null).map((r2) => ({ v: Math.abs(r2.fitC - r2.c) })), "v"),
+        cumFitErr: stat(rows.filter((r2) => r2.fitC != null).map((r2) => ({ v: Math.abs(r2.fitC - r2.cum) })), "v")
+      };
+    }
+    return out;
+  }
   function isProjectileWeapon(nid) {
     const s2 = WEAPON_PROJECTILE_SPEED[nid];
     return Number.isFinite(s2) && s2 > 0;
@@ -27327,9 +27688,9 @@ var EvioSim = (() => {
   });
   var _hitEventIdCounter = 1;
   var _hitNoSidStats = { n: 0 };
-  function spawnHitEvent(attackerSid, victimSid, dmg, critMult, hitPos, aimPos, shotSid) {
+  function spawnHitEvent(attackerSid, victimSid, dmg, critMult, hitPos, aimPos, shotSid2) {
     if (!PLAYERMAP_EVENTS) return;
-    if ((shotSid == null || shotSid === "") && RAY_DEBUG) {
+    if ((shotSid2 == null || shotSid2 === "") && RAY_DEBUG) {
       const q2 = _hitNoSidStats;
       q2.n++;
       if (q2.n <= 20 || q2.n % 50 === 0) {
@@ -27341,7 +27702,7 @@ var EvioSim = (() => {
       // key the playerMap entry by it so the client's hit-prediction prune (Qkszhck in playerMap) matches
       // and clears the prediction atomically with the HP drop — no double-subtract on the enemy bar.
       id: _hitEventIdCounter++,
-      sid: shotSid != null && shotSid !== "" ? String(shotSid) : null,
+      sid: shotSid2 != null && shotSid2 !== "" ? String(shotSid2) : null,
       victim: victimSid,
       attacker: attackerSid,
       dmg,
@@ -27424,6 +27785,9 @@ var EvioSim = (() => {
   }
   function intermissionFreezeTicks() {
     return INTERMISSION_FREEZE && isIntermission() ? 1 : 0;
+  }
+  function wireFreezeTicks() {
+    return match.gameMode === 1 || match.gameMode === 2 ? 0 : intermissionFreezeTicks();
   }
   function applySpawnCounters(ps2) {
     if (!ps2) return;
@@ -28213,7 +28577,7 @@ var EvioSim = (() => {
   function withLagComp(shooter, sessions, fn2) {
     const ps2 = shooter._ps;
     const rewound = [];
-    const fv = shooter._playViewTicks || null;
+    const fv = shooter._fireViewTicks && shooter._fireViewTicks.ct === shooter._simClientTick ? shooter._fireViewTicks : null;
     const currTick = (fv ? fv.curr : Number.isFinite(shooter._viewServerTick) ? shooter._viewServerTick : -1) - LAGCOMP_INTERP;
     const prevTick = (fv ? fv.prev : Number.isFinite(shooter._viewPrevServerTick) ? shooter._viewPrevServerTick : currTick + LAGCOMP_INTERP) - LAGCOMP_INTERP;
     const alpha = SUBFRAME_SHOT && Number.isFinite(shooter._fireAlpha) ? shooter._fireAlpha : LAGCOMP_ALPHA;
@@ -28224,6 +28588,11 @@ var EvioSim = (() => {
         const tps = t2._ps;
         if (!tps || !tps.Qdsukt4) continue;
         const snap = positionAtTickInterp(s2, prevTick, currTick, alpha);
+        if (RAY_DEBUG && !s2.isBot) {
+          const a2 = positionAtTick(s2, prevTick), b2 = positionAtTick(s2, currTick);
+          const f2 = (v2) => v2 ? `${v2.tick}:${v2.x.toFixed(3)},${v2.y.toFixed(3)},${v2.z.toFixed(3)}` : "-";
+          console.log(`[evio-lagcomp] shooter=${shooter._ownerSid} target=${s2.sessionId} prevTick=${prevTick} currTick=${currTick} alpha=${alpha.toFixed(3)} histA=${f2(a2)} histB=${f2(b2)} snap=${snap ? `${snap.x.toFixed(3)},${snap.y.toFixed(3)},${snap.z.toFixed(3)}` : "-"} live=${tps.Qdsukt4.x.toFixed(3)},${tps.Qdsukt4.y.toFixed(3)},${tps.Qdsukt4.z.toFixed(3)} globalTick=${_live.globalTick}`);
+        }
         if (!snap) continue;
         rewound.push({ tps, x: tps.Qdsukt4.x, y: tps.Qdsukt4.y, z: tps.Qdsukt4.z });
         tps.Qdsukt4.x = snap.x;
@@ -28245,7 +28614,7 @@ var EvioSim = (() => {
       }
     }
   }
-  function applyHit(shooter, sessions, hit, eye, shotSid) {
+  function applyHit(shooter, sessions, hit, eye, shotSid2) {
     if (!hit || hit.victimSid == null) return;
     let victim = null;
     for (const s2 of sessions.values()) {
@@ -28254,6 +28623,10 @@ var EvioSim = (() => {
         victim = t2;
         break;
       }
+    }
+    if (RAY_DEBUG) {
+      const why = !victim ? "victim not found" : victim.deathStateTimer > 0 || victim.healthPoints <= 0 ? "victim already dead" : victim._ps && victim._ps.Qalaptp > 0 ? `spawn protected (${victim._ps.Qalaptp})` : victim._holdForPlay ? "victim held" : "ok";
+      console.log(`[evio-applyhit] shooter=${shooter._ownerSid} victim=${victim ? victim._ownerSid : hit.victimSid} ${why} globalTick=${_live.globalTick}`);
     }
     if (!victim || victim.deathStateTimer > 0 || victim.healthPoints <= 0) return;
     const baseDmg = WEAPON_DMG[shooter.equippedWeaponId];
@@ -28310,7 +28683,7 @@ var EvioSim = (() => {
     }
     if (PLAYERMAP_EVENTS) {
       const hitPos = hit.point || { x: victim._ps.Qdsukt4.x, y: victim._ps.Qdsukt4.y + 1, z: victim._ps.Qdsukt4.z };
-      spawnHitEvent(shooter._ownerSid, victim._ownerSid, round(damage, 4), critMult, hitPos, eye, shotSid);
+      spawnHitEvent(shooter._ownerSid, victim._ownerSid, round(damage, 4), critMult, hitPos, eye, shotSid2);
     }
     console.log(`[evio-local] hit ${hit.headshot ? "HEAD" : "body"} wpn=${shooter.equippedWeaponId} dmg=${damage.toFixed(3)} victimHP=${victim.healthPoints.toFixed(2)}`);
   }
@@ -28365,7 +28738,9 @@ var EvioSim = (() => {
     }
   }
   function shotRay(shooter, clientRay) {
-    if (clientRay) {
+    const built = serverBuiltRay(shooter);
+    if (built) return { eye: built.eye, dir: built.dir, fromClient: false, built };
+    if (clientRay && SHOT_AUTHORITY === "client") {
       const len = Math.hypot(clientRay.dx, clientRay.dy, clientRay.dz) || 1;
       return {
         eye: { x: clientRay.ox, y: clientRay.oy, z: clientRay.oz },
@@ -28373,6 +28748,9 @@ var EvioSim = (() => {
         fromClient: true
       };
     }
+    return legacyShotRay(shooter);
+  }
+  function legacyShotRay(shooter) {
     const ps2 = shooter._ps;
     return { eye: shooterEye(shooter), dir: physics_extracted_default.aimDirection(ps2.Qqg4go0, ps2.Qcrzrpr), fromClient: false };
   }
@@ -28406,11 +28784,35 @@ var EvioSim = (() => {
   function fireHitscan(shooter, sessions, clientRay) {
     const ps2 = shooter._ps;
     if (!ps2 || !ps2.Qdsukt4 || !physics_world_default.world) return;
-    const { eye, dir } = shotRay(shooter, clientRay);
-    const hit = withLagComp(shooter, sessions, () => physics_extracted_default.hitscanPlayers(physics_world_default.world, eye.x, eye.y, eye.z, dir.x, dir.y, dir.z, ps2.Q7q6byi));
+    const { eye, dir, built } = shotRay(shooter, clientRay);
+    checkClientRay(shooter, clientRay, built, true);
+    const pre = SHOT_COMPARE && clientRay ? shooter._shotPre : null;
+    let cmp = null;
+    if (pre) {
+      const parts = typeof clientRay.sid === "string" ? clientRay.sid.split(":") : [];
+      const sidInfo = parts.length >= 3 ? { tick: Number(parts[parts.length - 1]), pid: parts.slice(1, -1).join(":") } : null;
+      cmp = { pre, sidInfo, A: legacyShotRay(shooter), B: _candidateB(shooter, pre, sidInfo ? sidInfo.tick : null) };
+    }
+    const hits = {};
+    const hit = withLagComp(shooter, sessions, () => {
+      const h2 = physics_extracted_default.hitscanPlayers(physics_world_default.world, eye.x, eye.y, eye.z, dir.x, dir.y, dir.z, ps2.Q7q6byi);
+      if (cmp) {
+        hits.client = built ? physics_extracted_default.hitscanPlayers(physics_world_default.world, clientRay.ox, clientRay.oy, clientRay.oz, clientRay.dx, clientRay.dy, clientRay.dz, ps2.Q7q6byi) : h2;
+        hits.A = physics_extracted_default.hitscanPlayers(physics_world_default.world, cmp.A.eye.x, cmp.A.eye.y, cmp.A.eye.z, cmp.A.dir.x, cmp.A.dir.y, cmp.A.dir.z, ps2.Q7q6byi);
+        hits.B = physics_extracted_default.hitscanPlayers(physics_world_default.world, cmp.B.eye.x, cmp.B.eye.y, cmp.B.eye.z, cmp.B.dir.x, cmp.B.dir.y, cmp.B.dir.z, ps2.Q7q6byi);
+      }
+      return h2;
+    });
+    if (cmp) {
+      try {
+        recordShotCompare(shooter, clientRay, cmp.A, cmp.B, hits, cmp.pre, cmp.sidInfo);
+      } catch (e2) {
+        console.warn("[evio-shotcmp] " + (e2 && e2.message || e2));
+      }
+    }
     const bd2 = WEAPON_DMG[shooter.equippedWeaponId];
     spawnBullet(shooter._ownerSid, eye, dir, bd2 > 0 ? bd2 * DMG_GLOBAL_MULT * LOBBY_DAMAGE_MULT : 0, shooter.equippedWeaponId);
-    applyHit(shooter, sessions, hit, eye, clientRay && clientRay.sid);
+    applyHit(shooter, sessions, hit, eye, shotSid(shooter, clientRay, 0));
     destroyMineInLineOfFire(eye, dir, sessions);
   }
   function fireProjectileShot(shooter, sessions, clientRay) {
@@ -28497,20 +28899,20 @@ var EvioSim = (() => {
   function fireShotgunPellets(shooter, sessions, clientRay) {
     const ps2 = shooter._ps;
     if (!ps2 || !ps2.Qdsukt4 || !physics_world_default.world) return;
-    const { eye, dir: rayDir } = shotRay(shooter, clientRay);
+    const { eye, dir: rayDir, built } = shotRay(shooter, clientRay);
+    checkClientRay(shooter, clientRay, built, false);
     const nid = shooter.equippedWeaponId;
     const count = weaponPelletCount(nid);
     const zooming = !!ps2.Qgk2mcg;
     const bd2 = WEAPON_DMG[nid];
-    const aim = clientRay ? shotgunAimFromClientRay(shooter, clientRay, nid, count, zooming) : _yawPitchOf(rayDir);
+    const aim = built ? { yaw: built.yaw, pitch: built.pitch } : clientRay && SHOT_AUTHORITY === "client" ? shotgunAimFromClientRay(shooter, clientRay, nid, count, zooming) : _yawPitchOf(rayDir);
     const fwd = _rotateByYawPitch(0, 0, -1, aim.yaw, aim.pitch);
-    const parsed = clientRay ? _parsePelletSid(clientRay.sid) : null;
     const offs = _pelletOffsets(nid, count, zooming);
     for (let i2 = 0; i2 < offs.length; i2++) {
       const dir = _pelletDir(offs[i2], aim.yaw, aim.pitch);
       const hit = withLagComp(shooter, sessions, () => physics_extracted_default.hitscanPlayers(physics_world_default.world, eye.x, eye.y, eye.z, dir.x, dir.y, dir.z, ps2.Q7q6byi));
       spawnBullet(shooter._ownerSid, eye, dir, bd2 > 0 ? bd2 * DMG_GLOBAL_MULT * LOBBY_DAMAGE_MULT : 0, nid, i2);
-      applyHit(shooter, sessions, hit, eye, parsed ? `${i2}:${parsed.suffix}` : clientRay && clientRay.sid);
+      applyHit(shooter, sessions, hit, eye, shotSid(shooter, clientRay, i2));
     }
     destroyMineInLineOfFire(eye, fwd, sessions);
   }
@@ -28531,7 +28933,8 @@ var EvioSim = (() => {
   function fireMelee(shooter, sessions, clientRay) {
     const ps2 = shooter._ps;
     if (!ps2 || !ps2.Qdsukt4 || !physics_world_default.world) return;
-    const { eye, dir } = shotRay(shooter, clientRay);
+    const { eye, dir, built } = shotRay(shooter, clientRay);
+    checkClientRay(shooter, clientRay, built, true);
     let hit = withLagComp(shooter, sessions, () => physics_extracted_default.meleeHit(physics_world_default.world, eye.x, eye.y, eye.z, dir.x, dir.y, dir.z, ps2.Q7q6byi));
     if (!hit && MELEE_FORGIVENESS_MARGIN > 0) {
       const fx = eye.x + dir.x * MELEE_FORGIVENESS_MARGIN;
@@ -28539,7 +28942,7 @@ var EvioSim = (() => {
       const fz = eye.z + dir.z * MELEE_FORGIVENESS_MARGIN;
       hit = withLagComp(shooter, sessions, () => physics_extracted_default.meleeHit(physics_world_default.world, fx, fy, fz, dir.x, dir.y, dir.z, ps2.Q7q6byi));
     }
-    applyHit(shooter, sessions, hit, eye, clientRay && clientRay.sid);
+    applyHit(shooter, sessions, hit, eye, shotSid(shooter, clientRay, 0));
   }
   function fireWeapon(shooter, sessions) {
     const ray = takeClientRay(shooter);
@@ -28547,6 +28950,7 @@ var EvioSim = (() => {
       const q2 = shooter._clientRays;
       console.log(`[evio-ray] fire wpn=${shooter.equippedWeaponId} melee=${WEAPON_MELEE[shooter.equippedWeaponId] ? 1 : 0} ray=${ray ? "YES" : "no"} sid=${ray && ray.sid ? ray.sid : "-"} queued=${Array.isArray(q2) ? q2.length : 0}`);
     }
+    if (SHOT_COMPARE) recordSidCompare(shooter, ray);
     const nid = shooter.equippedWeaponId;
     if (WEAPON_MELEE[nid]) fireMelee(shooter, sessions, ray);
     else if (isProjectileWeapon(nid)) fireProjectileShot(shooter, sessions, ray);
@@ -28629,10 +29033,12 @@ var EvioSim = (() => {
       const _fireReady = _atcGate ? ps2.Qezh4wz + 1 >= _cdTicks || _burstShot : p2.fireCooldown <= 0;
       if (held.has(18)) p2._sendsFirePulse = true;
       const _fireHeld = p2._sendsFirePulse ? held.has(18) : held.has(5) || held.has(18);
-      if (_fireHeld && _fireReady && !(p2.switchTimer > 0)) {
+      const _spawnAcked = respawnFireAcked(p2, frames);
+      if (_fireHeld && _fireReady && !(p2.switchTimer > 0) && _spawnAcked) {
         if (isGun && (p2.reloadTicks > 0 || p2.gunAmmo <= 0)) return;
         p2.fireCooldown = _cdTicks;
         p2._firingThisTick = true;
+        p2._firedTickMark = p2._simClientTick;
         p2.isDancing = false;
         p2.isExamining = false;
         if (isGun) {
@@ -28642,10 +29048,37 @@ var EvioSim = (() => {
           }
         }
         p2._fireAlpha = SUBFRAME_SHOT ? firingAlphaFromFrames(frames) : 1;
+        p2._shotSidSuffix = serverShotSidSuffix(p2, frames);
+        if (SHOT_COMPARE || SHOT_AUTHORITY === "server" && p2._sendsFirePulse) {
+          captureShotPre(p2, frames);
+          if (SUBFRAME_SHOT && p2._shotPre && p2._shotPre.frameIndex >= 0) p2._fireAlpha = p2._shotPre.c;
+        } else p2._shotPre = null;
       }
     } finally {
       reloadAfterFire(p2, held, _reloadDone);
     }
+  }
+  var RESPAWN_FIRE_ACK_TICKS = define({
+    key: "respawnFireAckTicks",
+    env: "EVIO_RESPAWN_FIRE_ACK_TICKS",
+    type: "int",
+    def: 1,
+    min: -1,
+    max: 10,
+    category: "Combat",
+    label: "Respawn: hold fire until the client has seen it (ticks)",
+    desc: "After a respawn, refuse a real player's shots until the input that fired was built after the client had received the respawn tick + this many ticks. -1 = off (fire immediately)."
+  }, (v2) => {
+    RESPAWN_FIRE_ACK_TICKS = v2;
+  });
+  function respawnFireAcked(p2, frames) {
+    if (RESPAWN_FIRE_ACK_TICKS < 0 || !p2._sendsFirePulse || !Number.isFinite(p2._respawnTick)) return true;
+    const k2 = _firingFrameIndex(frames, true);
+    const per = p2._simFrameViewTicks;
+    const vt2 = k2 >= 0 && Array.isArray(per) && Number.isFinite(per[k2]) ? per[k2] : p2._simViewTick;
+    if (!Number.isFinite(vt2) || vt2 < p2._respawnTick + RESPAWN_FIRE_ACK_TICKS) return false;
+    p2._respawnTick = null;
+    return true;
   }
   function reloadAfterFire(p2, held, reloadDone) {
     if (p2.deathStateTimer > 0 || p2.healthPoints <= 0) return;
@@ -29547,6 +29980,7 @@ var EvioSim = (() => {
       p2.pitchOffset = 0;
       p2.pitch = 0;
       if (ps2) ps2.Qcrzrpr = 0;
+      p2._respawnTick = _live.globalTick || 0;
       const _ownerSession = _live.sessions && p2._ownerSid && _live.sessions.get(p2._ownerSid);
       if (_ownerSession) {
         _ownerSession._posHistory = null;
@@ -29924,6 +30358,7 @@ var EvioSim = (() => {
       session._lostBy = session._lostBy || {};
       session._lostBy[why] = (session._lostBy[why] || 0) + m2;
       session._lostCount = (session._lostCount || 0) + 1;
+      if (RAY_DEBUG && m2 > 0) console.log(`[evio-look] ${session.sessionId} lost ${m2.toFixed(4)} rad of look (${why}) at clientTick ${clientTick}`);
     };
     if (clientTick <= session.lastProcessedClientTick) {
       if (CARRY_LATE_INPUT) {
@@ -29952,22 +30387,33 @@ var EvioSim = (() => {
     if (q2.length && clientTick <= q2[q2.length - 1].clientTick) {
       if (clientTick === q2[q2.length - 1].clientTick) {
         const merged = q2[q2.length - 1].frames.concat(frames);
+        const vstNow = Number(decoded && decoded[2]);
+        const fvstMerged = (q2[q2.length - 1].fvst || q2[q2.length - 1].frames.map(() => q2[q2.length - 1].vst)).concat(frames.map(() => vstNow));
+        const pvstNow = Number(decoded && decoded[0]);
+        const fpvstMerged = (q2[q2.length - 1].fpvst || q2[q2.length - 1].frames.map(() => NaN)).concat(frames.map(() => pvstNow));
         q2[q2.length - 1] = {
           clientTick,
-          vst: Number(decoded && decoded[2]),
-          pvst: Number(decoded && decoded[0]),
-          frames: merged.length > MAX_SUBFRAMES_PER_TICK ? merged.slice(merged.length - MAX_SUBFRAMES_PER_TICK) : merged
+          vst: q2[q2.length - 1].vst,
+          frames: merged.length > MAX_SUBFRAMES_PER_TICK ? merged.slice(merged.length - MAX_SUBFRAMES_PER_TICK) : merged,
+          fvst: fvstMerged.length > MAX_SUBFRAMES_PER_TICK ? fvstMerged.slice(fvstMerged.length - MAX_SUBFRAMES_PER_TICK) : fvstMerged,
+          fpvst: fpvstMerged.length > MAX_SUBFRAMES_PER_TICK ? fpvstMerged.slice(fpvstMerged.length - MAX_SUBFRAMES_PER_TICK) : fpvstMerged
         };
       }
       return;
     }
     q2.push({
       clientTick,
-      // The two server ticks the client was drawing between when it built this input — what a shot in
-      // it must be lag-compensated against (see withLagComp), not the newest packet received.
+      // The newest server tick the client had when it built this tick's input (currentServerTick). The
+      // client numbers its predicted states from it (serverView1.tick + ticksAhead + 1), and its shot
+      // ids carry that number — see the shot comparison.
       vst: Number(decoded && decoded[2]),
-      pvst: Number(decoded && decoded[0]),
-      frames: frames.length > MAX_SUBFRAMES_PER_TICK ? frames.slice(frames.length - MAX_SUBFRAMES_PER_TICK) : frames
+      frames: frames.length > MAX_SUBFRAMES_PER_TICK ? frames.slice(frames.length - MAX_SUBFRAMES_PER_TICK) : frames,
+      // The same, per sub-frame: a tick's input can arrive in several packets, and a shot's id carries
+      // the server tick of the packet holding the frame that fired.
+      fvst: (frames.length > MAX_SUBFRAMES_PER_TICK ? frames.slice(frames.length - MAX_SUBFRAMES_PER_TICK) : frames).map(() => Number(decoded && decoded[2])),
+      // ...and the OLDER of the two server ticks it was interpolating between (previousServerTick):
+      // the pair the shot's lag-comp rewind must use (see withLagComp).
+      fpvst: (frames.length > MAX_SUBFRAMES_PER_TICK ? frames.slice(frames.length - MAX_SUBFRAMES_PER_TICK) : frames).map(() => Number(decoded && decoded[0]))
     });
     session._enqCount = (session._enqCount || 0) + 1;
     if (q2.length > INPUT_QUEUE_MAX_TICKS) {
@@ -30039,7 +30485,6 @@ var EvioSim = (() => {
     for (let i2 = 0; i2 < n3; i2++) {
       const batch = q2.shift();
       noteClientTickPlayed(playerState);
-      playerState._playViewTicks = Number.isFinite(batch.vst) ? { curr: batch.vst, prev: Number.isFinite(batch.pvst) ? batch.pvst : batch.vst } : null;
       try {
         if (session._carryFrames && session._carryFrames.length) {
           batch.frames = session._carryFrames.concat(batch.frames);
@@ -30050,12 +30495,13 @@ var EvioSim = (() => {
         }
         if (intermissionFreezeTicks() > 0) {
           for (const frame of batch.frames) foldInputFrameIntoSim(playerState, frame);
-          if (playerState.velocity) {
+          const stop = wireFreezeTicks() > 0;
+          if (stop && playerState.velocity) {
             playerState.velocity.x = 0;
             playerState.velocity.y = 0;
             playerState.velocity.z = 0;
           }
-          if (playerState._ps && playerState._ps.Qyaswvo) {
+          if (stop && playerState._ps && playerState._ps.Qyaswvo) {
             playerState._ps.Qyaswvo.x = 0;
             playerState._ps.Qyaswvo.y = 0;
             playerState._ps.Qyaswvo.z = 0;
@@ -30074,6 +30520,11 @@ var EvioSim = (() => {
         }
         {
           const _t0 = Date.now();
+          playerState._prevSimViewTick = playerState._simViewTick;
+          playerState._simClientTick = batch.clientTick;
+          playerState._simViewTick = batch.vst;
+          playerState._simFrameViewTicks = batch.fvst || null;
+          playerState._simFramePrevViewTicks = batch.fpvst || null;
           preTickFire(playerState, batch.frames);
           _addSimSubTiming("preTickFire", Date.now() - _t0);
         }
@@ -30201,6 +30652,8 @@ var EvioSim = (() => {
         } catch (e2) {
         }
       }
+      processWeaponSwitch(playerState, curHeld, newlyPressed);
+      if (Number.isFinite(playerState.equippedWeaponId)) ps2.Qslw9vf = playerState.equippedWeaponId;
       if (SUBFRAME_MOVE && rawInputFrames.length > 0) {
         const sfNoLook = rawInputFrames.map((f2) => {
           const p2 = Array.isArray(f2[1]) ? f2[1] : [];
@@ -30220,8 +30673,6 @@ var EvioSim = (() => {
       }
       if (_brCfg) physics_extracted_default.updateCanUseGlideNow(gs2, ps2, _wasGrounded, _brCfg, WEAPON_DB);
       else ps2.Qf62txz = false;
-      processWeaponSwitch(playerState, curHeld, newlyPressed);
-      if (Number.isFinite(playerState.equippedWeaponId)) ps2.Qslw9vf = playerState.equippedWeaponId;
       playerState.justUsedActiveAbility = false;
       processGrenadeCast(playerState, newlyReleased);
       applyAbilityCooldownScales(ps2);
@@ -31196,6 +31647,12 @@ var EvioSim = (() => {
       // meant peers took damage from an idle-looking, never-swinging model.
       146,
       Number.isFinite(playerState.actionTickCounter) ? playerState.actionTickCounter : 9999,
+      ...forPeer ? [] : [
+        147,
+        Number.isFinite(_psOf(playerState).Qwx5aeh) ? _psOf(playerState).Qwx5aeh : 9999,
+        148,
+        Number.isFinite(_psOf(playerState).Qezdgca) ? _psOf(playerState).Qezdgca : 9999
+      ],
       // 149 Qezbnmf — ticks since the last jump. Was hardcoded 9999, so it was never 0 and peers
       // never showed a jump puff.
       149,
@@ -31271,7 +31728,7 @@ var EvioSim = (() => {
         // Only in the player's own copy: it holds their prediction. In the others' it would say "dead", and the
         // client's winner camera (living players, deadCounter 0, the best score) could only ever pick yourself.
         // Official servers send 0 for everyone alive at the end of a match.
-        forPeer ? 0 : intermissionFreezeTicks()
+        forPeer ? 0 : wireFreezeTicks()
       ),
       ...playerState._pendingHit ? [
         170,
@@ -31337,6 +31794,9 @@ var EvioSim = (() => {
       // pinned it high so the blind formula `energyCharge - 0.01*Qwv47ix` was always ≤ 0,
       // meaning the white screen could never appear). Reset to 0 on flash detonation, then
       // incremented each tick to fade the blind.
+      // 189 lastBounceGroundStrength: how hard that landing was (the camera's dip).
+      189,
+      round(_psOf(playerState).Qv1setn || 0, 6),
       // 190 Qd2e7ku — ticks since a hard landing (touching down with vy < -0.2). Drives a landing
       // effect phased on (Qd2e7ku + partialTick) / 20 (:53326). The client resets it inside its own
       // movement step, which it never runs for PEERS, so peers never showed the landing effect.
@@ -31356,11 +31816,6 @@ var EvioSim = (() => {
       // spot to their spawn point.
       196,
       Number.isFinite(_psOf(playerState).Qett9p1) ? _psOf(playerState).Qett9p1 : 0,
-      // 147 Qwx5aeh (burst-fire window) and 148 Qezdgca (ticks since the player last moved, which
-      // feeds movement spread at :43989) are deliberately absent. Both are reset by paths the CLIENT
-      // simulates for itself and we do not own server-side — we have no burst-fire implementation at
-      // all — so putting our value on the wire would overwrite a correct client value with a wrong
-      // one. They are advanced in integratePlayerSim purely so our copy is not frozen.
       197,
       Math.max(0, Number.isFinite(playerState.qwv47ix) ? playerState.qwv47ix : 0),
       // 198: energyCharge = flash-blind intensity. flashWhiteDiv.opacity = 0.5*max(energyCharge
@@ -32016,16 +32471,35 @@ ${match.mapThumbUrl || ""}`;
     _ambientMemo.value = value;
     return value;
   }
-  function advanceMap() {
+  var _nextMap = null;
+  function _nextRotationUrl() {
     const rot = mapRotation();
-    if (rot.length <= 1) return false;
-    match.mapIndex = (match.mapIndex + 1) % rot.length;
-    match.mapGeneration += 1;
-    match.mapUrlOverride = null;
+    return rot.length > 1 ? rot[(match.mapIndex + 1) % rot.length] : null;
+  }
+  function prepareNextMap() {
+    const url = _nextRotationUrl();
+    if (!url) return null;
+    if (_nextMap && _nextMap.url === url) return _nextMap.done;
+    const mine = _nextMap = { url, loaded: null };
+    return mine.done = Promise.resolve().then(() => loadMap(url)).then((loaded) => {
+      mine.loaded = loaded;
+    }, (e2) => {
+      if (_nextMap === mine) _nextMap = null;
+      console.error(`[evio-local] map rotation: ${url} could not be loaded (${e2 && e2.message || e2}) \u2014 staying on this map`);
+    });
+  }
+  function advanceMap() {
+    const url = _nextRotationUrl();
+    if (!url) return false;
+    const ready2 = _nextMap && _nextMap.url === url ? _nextMap.loaded : null;
+    if (!ready2) {
+      prepareNextMap();
+      return false;
+    }
+    _nextMap = null;
+    match.mapIndex = (match.mapIndex + 1) % mapRotation().length;
+    _setMap(ready2);
     clearTestMap();
-    const next = findMap(currentMapUrl());
-    match.mapTitle = next ? next.title : "Bishop";
-    match.mapThumbUrl = next ? next.thumbUrl : null;
     return true;
   }
   var SURVIVAL_ROUND_TICKS = 999999;
@@ -32100,6 +32574,14 @@ ${match.mapThumbUrl || ""}`;
     }
   }
   function applyLoadedMap(sessions, loaded) {
+    _setMap(loaded);
+    clearAllEntities("map switch");
+    respawnAll(sessions);
+    for (const s2 of sessions.values()) if (s2 && s2.accepted) resetSessionInputStream(s2);
+    match.reintroTicks = 120;
+    resetMatchTimer();
+  }
+  function _setMap(loaded) {
     physics_world_default.setActiveWorld({
       world: loaded.world,
       spawns: loaded.spawns,
@@ -32118,13 +32600,8 @@ ${match.mapThumbUrl || ""}`;
     match.mapTitle = loaded.map.title;
     match.mapThumbUrl = loaded.map.thumbUrl || null;
     match.teleporterUseTicks = [];
-    clearAllEntities("map switch");
     _resetPickupState();
     match.mapGeneration += 1;
-    respawnAll(sessions);
-    for (const s2 of sessions.values()) if (s2 && s2.accepted) resetSessionInputStream(s2);
-    match.reintroTicks = 120;
-    resetMatchTimer();
   }
   function respawnAll(sessions) {
     const spawns = activeSpawnPoints();
@@ -32199,6 +32676,7 @@ ${match.mapThumbUrl || ""}`;
     if (isInfection()) dealInfection(sessions);
     else if (isTeamMode()) reshuffleTeams(sessions);
     resetMatchTimer();
+    const changed = advanceMap();
     respawnAll(sessions);
     for (const s2 of sessions.values()) if (s2) s2.survivalOut = false;
     if (_live.listBots) {
@@ -32208,7 +32686,6 @@ ${match.mapThumbUrl || ""}`;
     resetSurvivalState();
     match.roundStartTick = _live.globalTick;
     clearAllEntities("round start");
-    const changed = advanceMap();
     if (changed) {
       for (const s2 of sessions.values()) if (s2 && s2.accepted) resetSessionInputStream(s2);
       match.reintroTicks = 120;
@@ -32241,6 +32718,7 @@ ${match.mapThumbUrl || ""}`;
     }
     if (match.timer <= 0 && wasPlaying) {
       match.gameMode = ROUND_END_GAMEMODE;
+      prepareNextMap();
       const board = [...sessions.values()].filter((s2) => s2 && s2.accepted && s2.playerState).map((s2) => `${s2.displayName}=${s2.playerState.kills || 0}/${s2.playerState.deaths || 0}`).join(" ");
       console.log(`[evio-local] \u2500\u2500 ROUND ${match.round} OVER \u2500\u2500 ${board}`);
     }
@@ -33343,6 +33821,13 @@ ${match.mapThumbUrl || ""}`;
         // being queued and then never folded, which is a completely different fault.
         lookApplied: s2._lookRecv && s2.playerState ? +((s2.playerState._lookApplied || 0) / s2._lookRecv).toFixed(4) : null,
         lookLost: +(s2._lookLost || 0).toFixed(3),
+        // shotAuthority=server: how often this player's #SHOT# ray disagreed with the server's.
+        rayCheck: s2.playerState && s2.playerState._rayCheck ? {
+          checks: s2.playerState._rayCheck.checks,
+          disagree: s2.playerState._rayCheck.disagree,
+          worstDeg: +s2.playerState._rayCheck.worstDeg.toFixed(3),
+          worstOrigin: +s2.playerState._rayCheck.worstOrigin.toFixed(3)
+        } : null,
         // Rotation that arrived AFTER its tick was simulated and was carried into the next one. At
         // inputBufferDepth 0 this is the cost of dropping the buffer: the input is not lost, but it
         // lands a tick late, so with reconciliation ON each carried frame can produce a correction.
@@ -33381,6 +33866,7 @@ ${match.mapThumbUrl || ""}`;
       draining: !!_live.draining,
       tickErrors: _live.tickErrors || 0,
       gameMode: GAME_MODE,
+      shotCompare: SHOT_COMPARE ? shotCompareSummary() : null,
       // Tick-budget health. tickOverruns rising is the earliest warning of overload — it climbs before
       // the measured tickRate visibly falls, because a few slow ticks are absorbed by the scheduler.
       tickOverruns: _live.tickOverruns || 0,
@@ -35170,6 +35656,8 @@ ${match.mapThumbUrl || ""}`;
     framesShowIntent,
     isIntermission,
     intermissionFreezeTicks,
+    wireFreezeTicks,
+    prepareNextMap,
     _sanitizeAbilitySeed,
     refreshMagazineCapacity,
     MAX_ABILITY_SEED_LEN,

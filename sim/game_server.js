@@ -987,6 +987,12 @@ function recordParitySample(session, batch, globalTick) {
     px: +ps.Qdsukt4.x.toFixed(6), py: +ps.Qdsukt4.y.toFixed(6), pz: +ps.Qdsukt4.z.toFixed(6),
     vx: +ps.Qyaswvo.x.toFixed(6), vy: +ps.Qyaswvo.y.toFixed(6), vz: +ps.Qyaswvo.z.toFixed(6),
     yaw: +ps.Qqg4go0.toFixed(6), pitch: +ps.Qcrzrpr.toFixed(6),
+    // Recoil state (pitchOffset, actionTickCounter, the three camera-recoil accumulators, zoom), for
+    // recoil parity: the client's prediction holds the same fields for the same client tick.
+    po: +(ps.Qd0yy90 || 0).toFixed(6), tsls: ps.Qezh4wz, kmin: +(ps.Qq1azjr || 0).toFixed(6),
+    kmax: +(ps.Qq1azd5 || 0).toFixed(6), yos: +(ps.Qm2pxgr || 0).toFixed(6), z: ps.Qgk2mcg ? 1 : 0,
+    fired: p._firedTickMark === batch.clientTick ? 1 : 0,
+    ammo: p.gunAmmo, rl: p.reloadTicks || 0, rlt: ps.Qv7w1q0,
     g: ps.Q9t2fit ? 1 : 0, cr: ps.Q2r3ysn ? 1 : 0, sp: ps.Q2xg3ev ? 1 : 0,
     aj: ps.Qac6dfa, js: ps.Qezbnmf, sl: ps.Qkm4yk4, st2: +(ps.Qwhpz0q || 0).toFixed(4),
     nf: Array.isArray(batch.frames) ? batch.frames.length : 0,
@@ -1468,17 +1474,14 @@ let ROUND_END_GAMEMODE = S.define({
 // id — the loader fires when it differs from the last loaded value, and predictState returns null
 // meanwhile) and send the new URL in Qsj9eqq (opcode 15).
 //
-// !! HARD CONSTRAINT: the SERVER's collision world is Bishop-only (physics_world.js parses
-// default_map.evmap). Rotating the CLIENT onto another map while the server still simulates Bishop
-// geometry would desync every player completely — they would fall through floors and walk through
-// walls. So the default rotation is Bishop alone. Add a map here only after building its collision
-// data server-side.
+// The server's own collision world changes with it (advanceMap, _setMap): a map that is not loaded by the end of
+// the scoreboard, or not known (map_loader's list), is not changed to.
 let MAP_ROTATION = S.define({
   key: "mapRotation", env: "EVIO_MAP_ROTATION", type: "string",
   def: "https://ev.io/sites/default/files/maps/HUT8Bishop.evmap",
   category: "Gameplay", label: "Map rotation (comma-separated .evmap URLs)",
-  desc: "Cycled at each round start. DEFAULT IS BISHOP ONLY because the server's physics world is "
-      + "built from default_map.evmap — adding a map the server cannot simulate desyncs everyone.",
+  desc: "Cycled at each round start. One map: no change. Each must be in the map list; the next one is "
+      + "loaded during the scoreboard.",
 }, (v) => { MAP_ROTATION = v; });
 
 // The map chosen from the dashboard, remembered across restarts. switchMap() writes this on every
@@ -1754,6 +1757,341 @@ const WEAPON_PROJECTILE_SPEED = _weaponDataMap("projectileSpeed");
 const WEAPON_PELLET_COUNT     = _weaponDataMap("countProjectiles");
 const WEAPON_SPRAY_SPREAD     = _weaponDataMap("sprayPatternSpread");
 const WEAPON_SPRAY_SPREAD_ADS = _weaponDataMap("sprayPatternSpreadADS");
+
+// ── Shot comparison (anticheat groundwork, step 1: MEASURE ONLY) ─────────────────────────────
+// Hit detection trusts the client's #SHOT# ray. The official server trusts nothing: the client sends
+// only inputs and the server builds every shot itself. To get there, the server's own ray has to
+// match the client's. This measures how well it does, on every single-ray hitscan shot that arrives
+// with a client ray, WITHOUT changing what the shot does (the client ray is still the one used).
+//
+// Two server-built candidates are scored against the client's ray:
+//   A "current"  what shotRay() builds today without a client ray: the post-tick eye, the post-tick
+//                yaw/pitch, no spread.
+//   B "client"   the client's own formula (1-7-1 bundle, GameplayController.onFrame ->
+//                LocalWeaponHandler.onFrame -> getBulletsForFiredWeapon):
+//                  c      = subtickTime of the frame that fired (the one carrying fire pulse 18)
+//                  origin = lerp(prevPos, pos, c) + eye height, from the state BEFORE this tick
+//                  yaw    = yaw + the look deltas of this tick's frames up to the firing one
+//                  pitch  = pitch + c * pitchOffset + the same for look, clamped to ±π/2
+//                  dir    = rotate(normalize(spread * randOnDisc(String(10 * tick)), -1), yaw, pitch)
+//                  spread = getSpread(ticksSinceLastShot, ticksSinceLastMove, grounded, zooming)
+//                The randomness is a hash of the fire tick, so the server can reproduce it exactly.
+// B's tick is taken from the client's own shot id ("pellet:playerId:tick") here, to test the
+// formula; how that tick relates to the server's clientTick is recorded for step 2.
+let SHOT_COMPARE = S.define({
+  key: "shotCompare", env: "EVIO_SHOT_COMPARE", type: "bool", def: false,
+  category: "Debug", label: "Compare server-built shots with client rays",
+  desc: "Measurement only: on every hitscan shot, build the ray the server would fire itself and "
+      + "score it against the client's #SHOT# ray (origin, angle, same victim). Results in "
+      + "/api/status shotCompare and a console summary every 100 shots.",
+}, (v) => { SHOT_COMPARE = v; });
+
+// ── Server-built shot ids ───────────────────────────────────────────────────────────────────
+// A hit event is keyed by the client's own id for the bullet, "pellet:playerId:tick", so the client's
+// hit prediction is pruned in the same packet that carries the real damage (no double-counted enemy
+// bar). The id used to come from the client's #SHOT# message. Every part of it is known here: pellet
+// is the pellet's index, playerId is the shooter's id, and tick is the newest SERVER tick the client
+// had when it fired (the client passes its server view's tick, onFrame(..., o.fullGameState.tick)),
+// which is exactly the currentServerTick in the input packet holding the frame that fired — measured
+// equal on 600 of 600 shots. So the server builds it, and stops trusting one more client value.
+let SERVER_SHOT_ID = S.define({
+  key: "serverShotId", env: "EVIO_SERVER_SHOT_ID", type: "bool", def: true,
+  category: "Combat", label: "Build shot ids on the server",
+  desc: "Key hit events by the id the server derives (pellet:player:tick from the input packet) "
+      + "instead of the one in the client's #SHOT# message. Off = use the client's id.",
+}, (v) => { SERVER_SHOT_ID = v; });
+
+// Called when preTickFire decides a shot: "playerId:tick" for this shot, or null (bots, or no tick).
+function serverShotSidSuffix(p, frames) {
+  const ps = p._ps;
+  const pid = ps && ps.Q7q6byi;
+  if (pid == null) return null;
+  const k = _firingFrameIndex(frames, !!p._sendsFirePulse);
+  const per = p._simFrameViewTicks;
+  const vt = (k >= 0 && Array.isArray(per) && Number.isFinite(per[k])) ? per[k] : p._simViewTick;
+  p._shotTick = Number.isFinite(vt) ? vt : null;
+  // The two server ticks the client was drawing targets between when THIS frame fired — the shot's
+  // lag-comp rewind (see withLagComp). Taken from the played input, not the newest packet received.
+  const perPrev = p._simFramePrevViewTicks;
+  const pvt = (k >= 0 && Array.isArray(perPrev) && Number.isFinite(perPrev[k])) ? perPrev[k] : NaN;
+  p._fireViewTicks = Number.isFinite(vt) ? { curr: vt, prev: Number.isFinite(pvt) ? pvt : vt, ct: p._simClientTick } : null;
+  return Number.isFinite(vt) ? `${pid}:${vt}` : null;
+}
+// The id for pellet `i` of the current shot: the server's when enabled and known, else the client's.
+function shotSid(shooter, clientRay, i = 0) {
+  if (SERVER_SHOT_ID && shooter._shotSidSuffix) return `${i}:${shooter._shotSidSuffix}`;
+  if (!clientRay || !clientRay.sid) return null;
+  if (i === 0) return clientRay.sid;
+  const parsed = _parsePelletSid(clientRay.sid);
+  return parsed ? `${i}:${parsed.suffix}` : clientRay.sid;
+}
+const _sidCompare = { total: 0, match: 0, byWeapon: {}, mismatches: [] };
+function recordSidCompare(shooter, clientRay) {
+  if (!clientRay || !clientRay.sid || !shooter._shotSidSuffix) return;
+  const parsed = _parsePelletSid(clientRay.sid);
+  const ok = !!parsed && parsed.suffix === shooter._shotSidSuffix;
+  const w = _sidCompare.byWeapon[shooter.equippedWeaponId] || (_sidCompare.byWeapon[shooter.equippedWeaponId] = { total: 0, match: 0 });
+  _sidCompare.total++; w.total++;
+  if (ok) { _sidCompare.match++; w.match++; }
+  else if (_sidCompare.mismatches.length < 20) _sidCompare.mismatches.push(`${clientRay.sid} vs ${shooter._shotSidSuffix}`);
+}
+
+// ── Who decides where a shot goes ───────────────────────────────────────────────────────────
+// "server" (default): a real player's shot is the ray the server builds from their inputs with the
+// client's own formula (see _candidateB): the state before the firing tick, the firing frame's
+// subtickTime and look, and the seeded spread. That is what the official server does — the client
+// sends only inputs. The #SHOT# ray the client still sends is then only CHECKED against it: an
+// honest client agrees to within ~0.05 degrees (measured, 619 shots), so a larger disagreement is
+// counted per player and logged — the signature of a tampered client (silent aim, fake rays).
+// "client": the old behaviour, the client's ray decides (bots always use the server's own aim).
+let SHOT_AUTHORITY = S.define({
+  key: "shotAuthority", env: "EVIO_SHOT_AUTHORITY", type: "enum", choices: ["server", "client"], def: "server",
+  category: "Combat", label: "Shot authority",
+  desc: "\"server\": shots are built by the server from the player's inputs (official model); the "
+      + "client's #SHOT# ray is only checked against it. \"client\": the client's ray decides.",
+}, (v) => { SHOT_AUTHORITY = v === "client" ? "client" : "server"; });
+let RAY_CHECK_MAX_DEG = S.define({
+  key: "rayCheckMaxDeg", env: "EVIO_RAY_CHECK_MAX_DEG", type: "number", def: 1, min: 0.05, max: 45, step: 0.05,
+  category: "Combat", label: "Client ray check: max angle (deg)",
+  desc: "With shotAuthority=server, a client #SHOT# ray further than this from the server's ray is "
+      + "counted as a disagreement. An honest client is within ~0.05 deg normally and 0.35 deg at worst "
+      + "(measured in a jumping fight with deaths, with the respawn fire hold and the extension's 6b8 fix).",
+}, (v) => { RAY_CHECK_MAX_DEG = v; });
+let RAY_CHECK_MAX_ORIGIN = S.define({
+  key: "rayCheckMaxOrigin", env: "EVIO_RAY_CHECK_MAX_ORIGIN", type: "number", def: 0.5, min: 0.01, max: 20, step: 0.05,
+  category: "Combat", label: "Client ray check: max origin gap (u)",
+  desc: "Likewise for where the ray starts (an honest client is within ~0.001 u).",
+}, (v) => { RAY_CHECK_MAX_ORIGIN = v; });
+
+// The server's own ray for this shot, or null when it cannot be built (bots, no frames).
+function serverBuiltRay(shooter) {
+  if (SHOT_AUTHORITY !== "server" || !shooter._sendsFirePulse || !shooter._shotPre) return null;
+  return _candidateB(shooter, shooter._shotPre, shooter._shotTick);
+}
+// Score the client's #SHOT# ray against the server's. Only directions of single-ray shots are
+// compared (a shotgun's client ray is one pellet; its origin is still checked).
+function checkClientRay(shooter, clientRay, built, compareDir) {
+  if (!clientRay || !built) return;
+  const st = shooter._rayCheck || (shooter._rayCheck = { checks: 0, disagree: 0, worstDeg: 0, worstOrigin: 0, lastLogMs: 0 });
+  const origin = _dist(built.eye, { x: clientRay.ox, y: clientRay.oy, z: clientRay.oz });
+  const deg = compareDir ? _angleDeg(built.dir, { x: clientRay.dx, y: clientRay.dy, z: clientRay.dz }) : 0;
+  st.checks++;
+  st.worstDeg = Math.max(st.worstDeg, deg);
+  st.worstOrigin = Math.max(st.worstOrigin, origin);
+  if (deg > RAY_CHECK_MAX_DEG || origin > RAY_CHECK_MAX_ORIGIN) {
+    st.disagree++;
+    const now = Date.now();
+    if (now - st.lastLogMs > 1000) {
+      st.lastLogMs = now;
+      console.warn(`[evio-anticheat] ${shooter._ownerSid || "?"} client ray disagrees with the server's: `
+        + `${deg.toFixed(2)} deg, origin ${origin.toFixed(2)} u (weapon ${shooter.equippedWeaponId}; `
+        + `${st.disagree}/${st.checks} shots so far). The server's ray was used.`);
+    }
+  }
+}
+
+const WEAPON_SPREAD_MIN = _weaponDataMap("spreadMin");
+const WEAPON_SPREAD_MAX = _weaponDataMap("spreadMax");
+const WEAPON_ZOOM_SPREAD_MOD = _weaponDataMap("zoomSpreadMod");
+const WEAPON_SPREAD_MIN_ZOOM = _weaponDataMap("spreadMinZoom");
+
+// The client's hashString / randOnDisc, verbatim (bundle Fd). Float arithmetic, not integer: copied
+// exactly so the same string gives the same number.
+function clientHashString(e) {
+  let t = 4022871197;
+  for (let a = 0; a < e.length; a++) {
+    let n = 0.02519603282416938 * (t += e.charCodeAt(a));
+    n -= t = n >>> 0; t = (n *= t) >>> 0; t += 4294967296 * (n -= t);
+  }
+  return 2.3283064365386963e-10 * (t >>> 0);
+}
+function clientRandOnDisc(seed) {
+  const n = clientHashString(seed), i = clientHashString("0" + seed), r = clientHashString("1" + seed);
+  const o = 2 * Math.PI * n, s = i + r, l = s > 1 ? 2 - s : s;
+  return { x: l * Math.cos(o), y: l * Math.sin(o) };
+}
+// The client's getSpread (fb.getSpread) for a tier-0 weapon (battle-royale tiers are not used here).
+// st = { tsls, tslm, grounded, zooming }; timeScale is 1 on this server.
+function clientGetSpread(nid, st, timeScale = 1, tier = 0) {
+  const max = WEAPON_SPREAD_MAX[nid];
+  let i = 0;
+  if (Number.isFinite(max) && max > 0) {
+    const zm = WEAPON_ZOOM_SPREAD_MOD[nid];
+    const o = st.zooming && Number.isFinite(zm) ? zm : 1;
+    const mn = WEAPON_SPREAD_MIN[nid];
+    i = (Number.isFinite(mn) ? mn : 1) * o;
+    const l = st.tslm * timeScale, s = st.tsls * timeScale;
+    if (s <= 10) i = Math.max(i, o * max * (9 - s) / 10);
+    if (l >= 1) i = Math.max(i, Math.min(1.33 * o, 1) * max * 0.7 * (9 - l) / 10);
+    if (!st.grounded && !st.zooming) i = Math.max(1.5 * max * Math.min(1.66 * o, 1), 0.05);
+    const mz = WEAPON_SPREAD_MIN_ZOOM[nid];
+    i = Math.max(i, Number.isFinite(mz) ? mz : 1);
+  }
+  if (tier > 0 && WEAPON_PRIMARY[nid]) {
+    if (st.tsls / timeScale <= 10) i = 0.06 - 0.01 * tier;
+    if (st.zooming) i *= 0.5;
+    if (i < 0) i = 0;
+  }
+  return i;
+}
+function clientShotDir(nid, st, tick, yaw, pitch, tier = 0) {
+  const u = clientGetSpread(nid, st, 1, tier);
+  const c = clientRandOnDisc(String(10 * tick));
+  const x = u * c.x, y = u * c.y, z = -1, l = Math.hypot(x, y, z);
+  return _rotateByYawPitch(x / l, y / l, z / l, yaw, pitch);
+}
+
+// The frame that fired: the first carrying fire pulse 18 (held or just pressed); for a client that
+// never sends 18, the first holding 5. Returns its index, or -1.
+function _firingFrameIndex(frames, pulse) {
+  if (!Array.isArray(frames)) return -1;
+  for (let k = 0; k < frames.length; k++) {
+    const packed = Array.isArray(frames[k]) && Array.isArray(frames[k][1]) ? frames[k][1] : null;
+    if (!packed) continue;
+    const has = (list, a) => Array.isArray(list) && _boundedActions(list).indexOf(a) !== -1;
+    if (pulse ? (has(packed[0], 18) || has(packed[1], 18)) : has(packed[0], 5)) return k;
+  }
+  return -1;
+}
+
+// Called from preTickFire when a shot is decided: everything candidate B needs, taken BEFORE this
+// tick's physics runs (the client fires from the state of the tick it last simulated).
+function captureShotPre(p, frames) {
+  const ps = p._ps;
+  if (!ps || !ps.Qdsukt4) { p._shotPre = null; return; }
+  const k = _firingFrameIndex(frames, !!p._sendsFirePulse);
+  let lookX = 0, lookY = 0, cum = 0, c = 1;
+  if (k >= 0) {
+    for (let j = 0; j <= k; j++) {
+      const f = frames[j];
+      const d = Array.isArray(f) && Array.isArray(f[1]) ? f[1][3] : null;
+      if (Array.isArray(d)) { lookX += Number(d[0]) || 0; lookY += Number(d[1]) || 0; }
+      cum += Number(f && f[0]) || 0;
+    }
+    const c0 = Number(frames[k][0]);
+    c = Number.isFinite(c0) ? c0 : 1;
+  }
+  const prev = p._prevTickPos;
+  p._shotPre = {
+    frameIndex: k, frameCount: Array.isArray(frames) ? frames.length : 0, c, cum,
+    pos: { x: ps.Qdsukt4.x, y: ps.Qdsukt4.y, z: ps.Qdsukt4.z },
+    prevPos: prev ? { x: prev.x, y: prev.y, z: prev.z } : null,
+    yaw: ps.Qqg4go0, pitch: ps.Qcrzrpr, pitchOffset: ps.Qd0yy90 || 0,
+    crouching: !!ps.Q2r3ysn, scale: (typeof ps.scale === "number" && ps.scale > 0) ? ps.scale : 1,
+    lookX: lookX * LOOK_SCALE, lookY: lookY * LOOK_SCALE,
+    spreadState: { tsls: ps.Qezh4wz, tslm: ps.Qezdgca, grounded: !!ps.Q9t2fit, zooming: !!ps.Qgk2mcg },
+    clientTick: p._simClientTick, viewTick: p._simViewTick, prevViewTick: p._prevSimViewTick,
+    // Debug only (rayDebug): the tick's frames, every client list through the same cap as any other reader.
+    rawFrames: RAY_DEBUG && Array.isArray(frames) ? JSON.stringify(frames.slice(0, 16).map((f) => {
+      const pk = Array.isArray(f) && Array.isArray(f[1]) ? f[1] : [];
+      const list = (x) => (Array.isArray(x) ? _boundedActions(x) : null);
+      const look = Array.isArray(pk[3]) ? [Number(pk[3][0]) || 0, Number(pk[3][1]) || 0] : null;
+      return [Number(f && f[0]), list(pk[0]), list(pk[1]), list(pk[2]), look];
+    })) : null,
+  };
+}
+
+function _candidateB(shooter, pre, tick) {
+  const c = pre.c;
+  const base = pre.prevPos || pre.pos;
+  const feet = { x: base.x + (pre.pos.x - base.x) * c, y: base.y + (pre.pos.y - base.y) * c, z: base.z + (pre.pos.z - base.z) * c };
+  const eye = { x: feet.x, y: feet.y + (pre.crouching ? CROUCH_EYE_Y : STAND_EYE_Y) * pre.scale, z: feet.z };
+  const yaw = pre.yaw + pre.lookX;
+  const pitch = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, pre.pitch + c * pre.pitchOffset + pre.lookY));
+  const nid = shooter.equippedWeaponId;
+  const tier = (shooter.weaponTiers && shooter.weaponTiers[nid]) | 0;   // opcode 134: the client's weapon tier
+  const dir = tick != null ? clientShotDir(nid, pre.spreadState, tick, yaw, pitch, tier) : phys.aimDirection(yaw, pitch);
+  const dirNoSpread = _rotateByYawPitch(0, 0, -1, yaw, pitch);
+  return { eye, dir, dirNoSpread, yaw, pitch, spread: clientGetSpread(nid, pre.spreadState, 1, tier) };
+}
+
+const _angleDeg = (a, b) => {
+  const la = Math.hypot(a.x, a.y, a.z) || 1, lb = Math.hypot(b.x, b.y, b.z) || 1;
+  const d = (a.x * b.x + a.y * b.y + a.z * b.z) / (la * lb);
+  return Math.acos(Math.max(-1, Math.min(1, d))) * 180 / Math.PI;
+};
+const _dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+// Where along prev->pos the client's origin sits (the c it really used), for comparison with ours.
+function _fitAlpha(pre, clientEye) {
+  if (!pre.prevPos) return null;
+  const eyeY = (pre.crouching ? CROUCH_EYE_Y : STAND_EYE_Y) * pre.scale;
+  const ax = pre.prevPos.x, ay = pre.prevPos.y + eyeY, az = pre.prevPos.z;
+  const bx = pre.pos.x - pre.prevPos.x, by = pre.pos.y - pre.prevPos.y, bz = pre.pos.z - pre.prevPos.z;
+  const L2 = bx * bx + by * by + bz * bz;
+  if (L2 < 1e-6) return null;   // standing still: any c fits
+  return ((clientEye.x - ax) * bx + (clientEye.y - ay) * by + (clientEye.z - az) * bz) / L2;
+}
+
+const SHOT_COMPARE_KEEP = 3000;
+const _shotCompare = { samples: [], total: 0 };
+function recordShotCompare(shooter, clientRay, candA, candB, hits, pre, sidInfo) {
+  const cEye = { x: clientRay.ox, y: clientRay.oy, z: clientRay.oz };
+  const cDir = { x: clientRay.dx, y: clientRay.dy, z: clientRay.dz };
+  const cl = _yawPitchOf(cDir);
+  const victim = (h) => (h && h.victimSid != null ? `${h.victimSid}${h.headshot ? "h" : ""}` : "-");
+  const s = {
+    wpn: shooter.equippedWeaponId,
+    oA: _dist(candA.eye, cEye), oB: _dist(candB.eye, cEye),
+    aA: _angleDeg(candA.dir, cDir), aB: _angleDeg(candB.dir, cDir), aBns: _angleDeg(candB.dirNoSpread, cDir),
+    dYawB: Math.atan2(Math.sin(cl.yaw - candB.yaw), Math.cos(cl.yaw - candB.yaw)), dPitchB: cl.pitch - candB.pitch,
+    pitchOffset: pre.pitchOffset, tsls: pre.spreadState.tsls, lookY: pre.lookY,
+    spread: candB.spread,
+    c: pre.c, cum: pre.cum, fitC: _fitAlpha(pre, cEye), frame: pre.frameIndex, frames: pre.frameCount,
+    tickRel: sidInfo && Number.isFinite(sidInfo.tick) && Number.isFinite(pre.clientTick) ? sidInfo.tick - pre.clientTick : null,
+    viewRel: sidInfo && Number.isFinite(sidInfo.tick) && Number.isFinite(pre.viewTick) ? sidInfo.tick - pre.viewTick : null,
+    prevViewRel: sidInfo && Number.isFinite(sidInfo.tick) && Number.isFinite(pre.prevViewTick) ? sidInfo.tick - pre.prevViewTick : null,
+    sidTick: sidInfo ? sidInfo.tick : null, ct: pre.clientTick, vt: pre.viewTick,
+    pidMatch: sidInfo ? String(sidInfo.pid) === String(shooter._ps && shooter._ps.Q7q6byi) : null,
+    hit: victim(hits.client), hitA: victim(hits.A), hitB: victim(hits.B),
+  };
+  _shotCompare.samples.push(s);
+  if (_shotCompare.samples.length > SHOT_COMPARE_KEEP) _shotCompare.samples.splice(0, _shotCompare.samples.length - SHOT_COMPARE_KEEP);
+  _shotCompare.total++;
+  if (RAY_DEBUG) {
+    console.log(`[evio-shotcmp] wpn=${s.wpn} hit=${s.hit} A:${s.hitA} o=${s.oA.toFixed(3)} a=${s.aA.toFixed(3)}° `
+      + `B:${s.hitB} o=${s.oB.toFixed(3)} a=${s.aB.toFixed(3)}° (no-spread ${s.aBns.toFixed(3)}°) `
+      + `c=${s.c.toFixed(3)} fitC=${s.fitC == null ? "-" : s.fitC.toFixed(3)} tickRel=${s.tickRel} pid=${s.pidMatch} `
+      + `dPitchB=${(s.dPitchB * 180 / Math.PI).toFixed(3)}° dYawB=${(s.dYawB * 180 / Math.PI).toFixed(3)}° pOff=${s.pitchOffset.toFixed(4)} `
+      + `tsls=${s.tsls} lookY=${s.lookY.toFixed(4)} frame=${s.frame}/${s.frames} sidTick=${s.sidTick} ct=${s.ct} vt=${s.vt} g=${pre.spreadState.grounded ? 1 : 0} tslm=${pre.spreadState.tslm} spread=${s.spread.toFixed(4)}`);
+  }
+  if (RAY_DEBUG && s.aB > 0.1) console.log(`[evio-shotcmp-frames] ${pre.rawFrames} pre yaw ${pre.yaw.toFixed(5)} pitch ${pre.pitch.toFixed(5)} pOff ${pre.pitchOffset.toFixed(5)} B yaw ${candB.yaw.toFixed(5)} pitch ${candB.pitch.toFixed(5)} | client yaw ${cl.yaw.toFixed(5)} pitch ${cl.pitch.toFixed(5)}`);
+  if (_shotCompare.total % 100 === 0) console.log("[evio-shotcmp] " + JSON.stringify(shotCompareSummary()));
+}
+
+function shotCompareSummary() {
+  const all = _shotCompare.samples;
+  const q = (arr, p) => {
+    const v = arr.filter(Number.isFinite).sort((a, b) => a - b);
+    return v.length ? +v[Math.min(v.length - 1, Math.floor(p * v.length))].toFixed(4) : null;
+  };
+  const stat = (rows, k) => ({ med: q(rows.map((r) => r[k]), 0.5), p90: q(rows.map((r) => r[k]), 0.9), max: q(rows.map((r) => r[k]), 1) });
+  const count = (rows, f) => rows.filter(f).length;
+  const byWeapon = {};
+  for (const r of all) (byWeapon[r.wpn] = byWeapon[r.wpn] || []).push(r);
+  const out = { shots: _shotCompare.total, kept: all.length, weapons: {},
+    shotIds: { matched: `${_sidCompare.match}/${_sidCompare.total}`, byWeapon: _sidCompare.byWeapon, mismatches: _sidCompare.mismatches } };
+  for (const [w, rows] of Object.entries(byWeapon)) {
+    const hitRows = rows.filter((r) => r.hit !== "-" || r.hitA !== "-" || r.hitB !== "-");
+    out.weapons[w] = {
+      n: rows.length,
+      originA: stat(rows, "oA"), originB: stat(rows, "oB"),
+      angleA: stat(rows, "aA"), angleB: stat(rows, "aB"), angleBNoSpread: stat(rows, "aBns"),
+      yawErrB: stat(rows.map((r) => ({ v: Math.abs(r.dYawB) * 180 / Math.PI })), "v"),
+      pitchErrB: stat(rows.map((r) => ({ v: Math.abs(r.dPitchB) * 180 / Math.PI })), "v"),
+      // Shots where any of the three rays touched a player: does the server's ray agree with the client's?
+      sameVictimA: hitRows.length ? `${count(hitRows, (r) => r.hitA === r.hit)}/${hitRows.length}` : "0/0",
+      sameVictimB: hitRows.length ? `${count(hitRows, (r) => r.hitB === r.hit)}/${hitRows.length}` : "0/0",
+      tickRel: Object.fromEntries([...new Set(rows.map((r) => r.tickRel))].map((t) => [t, count(rows, (r) => r.tickRel === t)])),
+      viewRel: Object.fromEntries([...new Set(rows.map((r) => r.viewRel))].map((t) => [t, count(rows, (r) => r.viewRel === t)])),
+      prevViewRel: Object.fromEntries([...new Set(rows.map((r) => r.prevViewRel))].map((t) => [t, count(rows, (r) => r.prevViewRel === t)])),
+      playerIdMatches: `${count(rows, (r) => r.pidMatch === true)}/${rows.length}`,
+      cFitErr: stat(rows.filter((r) => r.fitC != null).map((r) => ({ v: Math.abs(r.fitC - r.c) })), "v"),
+      cumFitErr: stat(rows.filter((r) => r.fitC != null).map((r) => ({ v: Math.abs(r.fitC - r.cum) })), "v"),
+    };
+  }
+  return out;
+}
+
 function isProjectileWeapon(nid) {
   const s = WEAPON_PROJECTILE_SPEED[nid];
   return Number.isFinite(s) && s > 0;
@@ -5278,6 +5616,12 @@ function isIntermission() {
 function intermissionFreezeTicks() {
   return (INTERMISSION_FREEZE && isIntermission()) ? 1 : 0;
 }
+// What the freeze looks like on the wire (opcode 168). After a match (state 1) and between sub-rounds (state 2)
+// the client stops by itself, and official servers leave deadCounter at 0 and everyone at their last speed (every
+// recorded match end). Only the other held states (the wait before a round) need the player's own copy marked.
+function wireFreezeTicks() {
+  return match.gameMode === 1 || match.gameMode === 2 ? 0 : intermissionFreezeTicks();
+}
 
 // Spawn-time counter reset, mirroring the two places the client does it: bundle :34385 (Q1nrrt6 = 0,
 // Qalaptp = Qt2pzu8) and :34394 (Qett9p1 = 0, alongside full health).
@@ -6169,10 +6513,13 @@ function updateBroadcastPosition(playerState, dtSeconds, capOverride, targetPos,
 function withLagComp(shooter, sessions, fn) {
   const ps = shooter._ps;
   const rewound = [];
-  // The two server ticks the shooter was interpolating between when it fired: those of the input
-  // being PLAYED, not the newest packet received (with inputPlayback the played input is older by
-  // the queue depth, and the newest packet's ticks put targets 1-2 ticks off — see the server's note).
-  const fv = shooter._playViewTicks || null;
+  // The two server ticks the shooter was interpolating between when it fired. Taken from the input
+  // being PLAYED (the firing frame, see serverShotSidSuffix), not the newest packet received: with
+  // inputPlayback the played input is older than the newest by the queue depth, and rewinding to the
+  // newest packet's ticks put targets 1-2 ticks off from where the client saw them. Measured: 18 of
+  // 31 hits the client predicted on a laggy target were missed by the server, with the server's own
+  // ray agreeing with the client's to 0.04 deg. _viewServerTick (newest received) is the fallback.
+  const fv = shooter._fireViewTicks && shooter._fireViewTicks.ct === shooter._simClientTick ? shooter._fireViewTicks : null;
   const currTick = (fv ? fv.curr : Number.isFinite(shooter._viewServerTick) ? shooter._viewServerTick : -1) - LAGCOMP_INTERP;
   const prevTick = (fv ? fv.prev : Number.isFinite(shooter._viewPrevServerTick) ? shooter._viewPrevServerTick : currTick + LAGCOMP_INTERP) - LAGCOMP_INTERP;
   // The client rewinds peer capsules at the SAME render alpha it fired its own position from
@@ -6185,6 +6532,13 @@ function withLagComp(shooter, sessions, fn) {
       const tps = t._ps;
       if (!tps || !tps.Qdsukt4) continue;
       const snap = positionAtTickInterp(s, prevTick, currTick, alpha);
+      if (RAY_DEBUG && !s.isBot) {
+        const a = positionAtTick(s, prevTick), b = positionAtTick(s, currTick);
+        const f = (v) => (v ? `${v.tick}:${v.x.toFixed(3)},${v.y.toFixed(3)},${v.z.toFixed(3)}` : "-");
+        console.log(`[evio-lagcomp] shooter=${shooter._ownerSid} target=${s.sessionId} prevTick=${prevTick} currTick=${currTick} `
+          + `alpha=${alpha.toFixed(3)} histA=${f(a)} histB=${f(b)} snap=${snap ? `${snap.x.toFixed(3)},${snap.y.toFixed(3)},${snap.z.toFixed(3)}` : "-"} `
+          + `live=${tps.Qdsukt4.x.toFixed(3)},${tps.Qdsukt4.y.toFixed(3)},${tps.Qdsukt4.z.toFixed(3)} globalTick=${_live.globalTick}`);
+      }
       if (!snap) continue;
       rewound.push({ tps, x: tps.Qdsukt4.x, y: tps.Qdsukt4.y, z: tps.Qdsukt4.z });
       tps.Qdsukt4.x = snap.x; tps.Qdsukt4.y = snap.y; tps.Qdsukt4.z = snap.z;
@@ -6211,6 +6565,11 @@ function applyHit(shooter, sessions, hit, eye, shotSid) {
   for (const s of sessions.values()) {
     const t = s.accepted && s.playerState;
     if (t && t._ps && t._ps.Q7q6byi === hit.victimSid) { victim = t; break; }
+  }
+  if (RAY_DEBUG) {
+    const why = !victim ? "victim not found" : victim.deathStateTimer > 0 || victim.healthPoints <= 0 ? "victim already dead"
+      : (victim._ps && victim._ps.Qalaptp > 0) ? `spawn protected (${victim._ps.Qalaptp})` : victim._holdForPlay ? "victim held" : "ok";
+    console.log(`[evio-applyhit] shooter=${shooter._ownerSid} victim=${victim ? victim._ownerSid : hit.victimSid} ${why} globalTick=${_live.globalTick}`);
   }
   if (!victim || victim.deathStateTimer > 0 || victim.healthPoints <= 0) return;
   const baseDmg = WEAPON_DMG[shooter.equippedWeaponId];
@@ -6362,7 +6721,9 @@ function dropSiblingPelletRays(shooter, sid) {
 // Resolve the shot's eye + aim direction: prefer the client's exact ray (zero reconstruction
 // divergence), else fall back to the server's reconstruction.
 function shotRay(shooter, clientRay) {
-  if (clientRay) {
+  const built = serverBuiltRay(shooter);
+  if (built) return { eye: built.eye, dir: built.dir, fromClient: false, built };
+  if (clientRay && SHOT_AUTHORITY === "client") {
     const len = Math.hypot(clientRay.dx, clientRay.dy, clientRay.dz) || 1;
     return {
       eye: { x: clientRay.ox, y: clientRay.oy, z: clientRay.oz },
@@ -6370,6 +6731,11 @@ function shotRay(shooter, clientRay) {
       fromClient: true,
     };
   }
+  return legacyShotRay(shooter);
+}
+// The pre-existing server reconstruction (post-tick eye and aim, no spread): bots, and candidate A of
+// the shot comparison.
+function legacyShotRay(shooter) {
   const ps = shooter._ps;
   return { eye: shooterEye(shooter), dir: phys.aimDirection(ps.Qqg4go0, ps.Qcrzrpr), fromClient: false };
 }
@@ -6404,12 +6770,37 @@ function destroyMineInLineOfFire(eye, dir, sessions) {
 function fireHitscan(shooter, sessions, clientRay) {
   const ps = shooter._ps;
   if (!ps || !ps.Qdsukt4 || !bpw.world) return;
-  const { eye, dir } = shotRay(shooter, clientRay);
-  const hit = withLagComp(shooter, sessions, () =>
-    phys.hitscanPlayers(bpw.world, eye.x, eye.y, eye.z, dir.x, dir.y, dir.z, ps.Q7q6byi));
+  const { eye, dir, built } = shotRay(shooter, clientRay);
+  checkClientRay(shooter, clientRay, built, true);
+  // Shot comparison (measurement only, see SHOT_COMPARE): the rays the server would build itself,
+  // tested against the same rewound targets. With shotAuthority=client the shot uses the client's
+  // ray; with server it uses B, and "client" in the stats is then the client's ray, tested alongside.
+  const pre = SHOT_COMPARE && clientRay ? shooter._shotPre : null;
+  let cmp = null;
+  if (pre) {
+    const parts = typeof clientRay.sid === "string" ? clientRay.sid.split(":") : [];
+    const sidInfo = parts.length >= 3 ? { tick: Number(parts[parts.length - 1]), pid: parts.slice(1, -1).join(":") } : null;
+    cmp = { pre, sidInfo, A: legacyShotRay(shooter), B: _candidateB(shooter, pre, sidInfo ? sidInfo.tick : null) };
+  }
+  const hits = {};
+  const hit = withLagComp(shooter, sessions, () => {
+    const h = phys.hitscanPlayers(bpw.world, eye.x, eye.y, eye.z, dir.x, dir.y, dir.z, ps.Q7q6byi);
+    if (cmp) {
+      hits.client = built
+        ? phys.hitscanPlayers(bpw.world, clientRay.ox, clientRay.oy, clientRay.oz, clientRay.dx, clientRay.dy, clientRay.dz, ps.Q7q6byi)
+        : h;
+      hits.A = phys.hitscanPlayers(bpw.world, cmp.A.eye.x, cmp.A.eye.y, cmp.A.eye.z, cmp.A.dir.x, cmp.A.dir.y, cmp.A.dir.z, ps.Q7q6byi);
+      hits.B = phys.hitscanPlayers(bpw.world, cmp.B.eye.x, cmp.B.eye.y, cmp.B.eye.z, cmp.B.dir.x, cmp.B.dir.y, cmp.B.dir.z, ps.Q7q6byi);
+    }
+    return h;
+  });
+  if (cmp) {
+    try { recordShotCompare(shooter, clientRay, cmp.A, cmp.B, hits, cmp.pre, cmp.sidInfo); }
+    catch (e) { console.warn("[evio-shotcmp] " + ((e && e.message) || e)); }
+  }
   const bd = WEAPON_DMG[shooter.equippedWeaponId];
   spawnBullet(shooter._ownerSid, eye, dir, (bd > 0 ? bd * DMG_GLOBAL_MULT * LOBBY_DAMAGE_MULT : 0), shooter.equippedWeaponId);
-  applyHit(shooter, sessions, hit, eye, clientRay && clientRay.sid);
+  applyHit(shooter, sessions, hit, eye, shotSid(shooter, clientRay, 0));
   destroyMineInLineOfFire(eye, dir, sessions);   // a shot through a planted mine / trip mine sets it off
 }
 
@@ -6538,27 +6929,29 @@ function shotgunAimFromClientRay(shooter, clientRay, nid, count, zooming) {
 function fireShotgunPellets(shooter, sessions, clientRay) {
   const ps = shooter._ps;
   if (!ps || !ps.Qdsukt4 || !bpw.world) return;
-  const { eye, dir: rayDir } = shotRay(shooter, clientRay);
+  const { eye, dir: rayDir, built } = shotRay(shooter, clientRay);
+  checkClientRay(shooter, clientRay, built, false);
   const nid = shooter.equippedWeaponId;
   const count = weaponPelletCount(nid);
   const zooming = !!ps.Qgk2mcg;
   const bd = WEAPON_DMG[nid];
   // shotRay's direction is the crosshair only when it was reconstructed server-side; a client ray is
   // one PELLET's direction, so recover the real aim from it first (see shotgunAimFromClientRay).
-  const aim = clientRay ? shotgunAimFromClientRay(shooter, clientRay, nid, count, zooming) : _yawPitchOf(rayDir);
+  const aim = built ? { yaw: built.yaw, pitch: built.pitch }
+    : (clientRay && SHOT_AUTHORITY === "client") ? shotgunAimFromClientRay(shooter, clientRay, nid, count, zooming)
+    : _yawPitchOf(rayDir);
   const fwd = _rotateByYawPitch(0, 0, -1, aim.yaw, aim.pitch);
   // Each pellet's hit is keyed by ITS OWN client sid "i:shooter:tick", the id the client gave that
   // bullet. They all used to carry pellet 0's sid, so the hits collided on one playerMap key: one
   // damage number for the whole blast, and the other pellets' predicted damage was never pruned and
   // sat on the enemy's bar for ~3 ticks (the double-damage flicker).
-  const parsed = clientRay ? _parsePelletSid(clientRay.sid) : null;
   const offs = _pelletOffsets(nid, count, zooming);
   for (let i = 0; i < offs.length; i++) {
     const dir = _pelletDir(offs[i], aim.yaw, aim.pitch);
     const hit = withLagComp(shooter, sessions, () =>
       phys.hitscanPlayers(bpw.world, eye.x, eye.y, eye.z, dir.x, dir.y, dir.z, ps.Q7q6byi));
     spawnBullet(shooter._ownerSid, eye, dir, (bd > 0 ? bd * DMG_GLOBAL_MULT * LOBBY_DAMAGE_MULT : 0), nid, i);
-    applyHit(shooter, sessions, hit, eye, parsed ? `${i}:${parsed.suffix}` : (clientRay && clientRay.sid));
+    applyHit(shooter, sessions, hit, eye, shotSid(shooter, clientRay, i));
   }
   destroyMineInLineOfFire(eye, fwd, sessions);
 }
@@ -6587,7 +6980,8 @@ let MELEE_FORGIVENESS_MARGIN = S.define({
 function fireMelee(shooter, sessions, clientRay) {
   const ps = shooter._ps;
   if (!ps || !ps.Qdsukt4 || !bpw.world) return;
-  const { eye, dir } = shotRay(shooter, clientRay);
+  const { eye, dir, built } = shotRay(shooter, clientRay);
+  checkClientRay(shooter, clientRay, built, true);
   let hit = withLagComp(shooter, sessions, () =>
     phys.meleeHit(bpw.world, eye.x, eye.y, eye.z, dir.x, dir.y, dir.z, ps.Q7q6byi));
   if (!hit && MELEE_FORGIVENESS_MARGIN > 0) {
@@ -6597,7 +6991,7 @@ function fireMelee(shooter, sessions, clientRay) {
     hit = withLagComp(shooter, sessions, () =>
       phys.meleeHit(bpw.world, fx, fy, fz, dir.x, dir.y, dir.z, ps.Q7q6byi));
   }
-  applyHit(shooter, sessions, hit, eye, clientRay && clientRay.sid);
+  applyHit(shooter, sessions, hit, eye, shotSid(shooter, clientRay, 0));
 }
 
 // Dispatch a shot to the melee or ranged path based on the equipped weapon, using the client's exact
@@ -6618,6 +7012,7 @@ function fireWeapon(shooter, sessions) {
       + ` ray=${ray ? 'YES' : 'no'} sid=${ray && ray.sid ? ray.sid : '-'}`
       + ` queued=${Array.isArray(q) ? q.length : 0}`);
   }
+  if (SHOT_COMPARE) recordSidCompare(shooter, ray);
   const nid = shooter.equippedWeaponId;
   if (WEAPON_MELEE[nid]) fireMelee(shooter, sessions, ray);
   else if (isProjectileWeapon(nid)) fireProjectileShot(shooter, sessions, ray);
@@ -6803,10 +7198,13 @@ function preTickFire(p, frames) {
   // rare edge case to something a player would actually notice) — the CLIENT correctly refused to
   // play the swing locally while switchTimer was still counting down, but our server had nothing
   // stopping it from confirming the hit anyway.
-  if (_fireHeld && _fireReady && !(p.switchTimer > 0)) {
+  // No shot before the client knows it is alive again (see RESPAWN_FIRE_ACK_TICKS).
+  const _spawnAcked = respawnFireAcked(p, frames);
+  if (_fireHeld && _fireReady && !(p.switchTimer > 0) && _spawnAcked) {
     if (isGun && (p.reloadTicks > 0 || p.gunAmmo <= 0)) return;          // reloading or empty → no shot
     p.fireCooldown = _cdTicks;
     p._firingThisTick = true;
+    p._firedTickMark = p._simClientTick;
     p.isDancing = false; p.isExamining = false;   // client's Qswb1wq clears these on every shot
     if (isGun) {
       p.gunAmmo -= 1;                                                    // consume a round
@@ -6819,12 +7217,50 @@ function preTickFire(p, frames) {
       }
     }
     p._fireAlpha = SUBFRAME_SHOT ? firingAlphaFromFrames(frames) : 1;   // render alpha of the firing sub-frame
+    p._shotSidSuffix = serverShotSidSuffix(p, frames);
+    // The state the client fired from (see captureShotPre) — needed for every real player's shot
+    // once the server builds the ray itself, not only while measuring.
+    if (SHOT_COMPARE || (SHOT_AUTHORITY === "server" && p._sendsFirePulse)) {
+      captureShotPre(p, frames);
+      // The client rewinds the targets at the same c it fired from: the subtickTime of the frame
+      // carrying the fire pulse, not the first frame holding fire.
+      if (SUBFRAME_SHOT && p._shotPre && p._shotPre.frameIndex >= 0) p._fireAlpha = p._shotPre.c;
+    } else p._shotPre = null;
     // Recoil arm + actionTickCounter reset are NOT done here — they run in the correct client order
     // inside _integrateWithExtractedPhysics (arm uses the PREV tick's atc==0; reset is AFTER l()).
   }
   } finally {
     reloadAfterFire(p, held, _reloadDone);
   }
+}
+
+// ── No shot before the client knows it is alive ──────────────────────────────────────────────
+// A player who holds fire through a death keeps sending fire pulses. The server respawned them on
+// server tick R, but the client only learns that from the body of tick R, a round trip later; until
+// then its own prediction still has them dead and its weapon handler refuses to fire. Firing on those
+// ticks anyway made the server shoot (and kick recoil) where the client did not, and from there the
+// client was corrected on every tick of the spray, its recoil never rebuilding until the trigger was
+// released — measured as the source of nearly all remaining pitch/pitchOffset corrections, and of
+// 2-4 degree differences between the server's ray and the client's.
+//
+// Every input packet says which server tick the client had (currentServerTick, kept per sub-frame).
+// A shot is allowed once the frame that fired came from a packet built after the client had seen the
+// respawn: tick >= R + RESPAWN_FIRE_ACK_TICKS (the extra tick: the client applies the new server view
+// on its next predicted tick, and fires from that). Bots never send pulses and are not held.
+let RESPAWN_FIRE_ACK_TICKS = S.define({
+  key: "respawnFireAckTicks", env: "EVIO_RESPAWN_FIRE_ACK_TICKS", type: "int", def: 1, min: -1, max: 10,
+  category: "Combat", label: "Respawn: hold fire until the client has seen it (ticks)",
+  desc: "After a respawn, refuse a real player's shots until the input that fired was built after the "
+      + "client had received the respawn tick + this many ticks. -1 = off (fire immediately).",
+}, (v) => { RESPAWN_FIRE_ACK_TICKS = v; });
+function respawnFireAcked(p, frames) {
+  if (RESPAWN_FIRE_ACK_TICKS < 0 || !p._sendsFirePulse || !Number.isFinite(p._respawnTick)) return true;
+  const k = _firingFrameIndex(frames, true);
+  const per = p._simFrameViewTicks;
+  const vt = (k >= 0 && Array.isArray(per) && Number.isFinite(per[k])) ? per[k] : p._simViewTick;
+  if (!Number.isFinite(vt) || vt < p._respawnTick + RESPAWN_FIRE_ACK_TICKS) return false;
+  p._respawnTick = null;   // acknowledged: back to normal
+  return true;
 }
 
 // The client's handleReloading, in its place in the tick: AFTER the shot (weapon handler tick =
@@ -8022,10 +8458,13 @@ function respawnPlayerNow(p) {
       p.pitchOffset = 0;
       // Respawn looking straight ahead, as official does (PlayerState.respawn: `e.pitch = 0`). The
       // client comes back level, so a server that kept the pitch the player died with disagreed with
-      // it by exactly that angle for the whole next life (constant 2.85-10 degree plateaus in
-      // shotCompare). Patches 6b7/6b8 stop the client from correcting pitch, so nothing closed the gap.
+      // it by exactly that angle for the whole next life — measured with shotCompare as constant
+      // 2.85, 3.38 and 10.0 degree plateaus starting at a respawn. Patches 6b7/6b8 stop the client
+      // from correcting pitch, so nothing ever closed the gap.
       p.pitch = 0;
       if (ps) ps.Qcrzrpr = 0;
+      // The server tick of this respawn: no shot until the client has seen it (respawnFireAcked).
+      p._respawnTick = _live.globalTick || 0;
       // Drop pre-respawn lag-comp history so a shooter can't rewind this player back across the
       // teleport. This was setting the field on the wrong object (playerState, not the session that
       // actually owns _posHistory — see recordPositionSnapshot/positionAtTick) and had been a no-op
@@ -8546,6 +8985,7 @@ function enqueueClientInput(session, decoded) {
     session._lostBy = session._lostBy || {};
     session._lostBy[why] = (session._lostBy[why] || 0) + m;
     session._lostCount = (session._lostCount || 0) + 1;
+    if (RAY_DEBUG && m > 0) console.log(`[evio-look] ${session.sessionId} lost ${m.toFixed(4)} rad of look (${why}) at clientTick ${clientTick}`);
   };
   if (clientTick <= session.lastProcessedClientTick) {
     // LATE — this tick has already been simulated. Discarding the sub-frames loses their look
@@ -8599,14 +9039,26 @@ function enqueueClientInput(session, decoded) {
       // felt fine — all the deltas are zero, nothing diverges — while turning diverged the yaw
       // every single tick and the reconciler corrected it every single tick.
       const merged = q[q.length - 1].frames.concat(frames);
+      const vstNow = Number(decoded && decoded[2]);
+      const fvstMerged = (q[q.length - 1].fvst || q[q.length - 1].frames.map(() => q[q.length - 1].vst))
+        .concat(frames.map(() => vstNow));
+      const pvstNow = Number(decoded && decoded[0]);
+      const fpvstMerged = (q[q.length - 1].fpvst || q[q.length - 1].frames.map(() => NaN))
+        .concat(frames.map(() => pvstNow));
       // Bounded so a client that floods one tick index cannot grow this without limit; far above
       // any real frame rate (240fps is ~12 sub-frames per 50ms tick).
       q[q.length - 1] = {
         clientTick,
-        vst: Number(decoded && decoded[2]), pvst: Number(decoded && decoded[0]),
+        vst: q[q.length - 1].vst,
         frames: merged.length > MAX_SUBFRAMES_PER_TICK
           ? merged.slice(merged.length - MAX_SUBFRAMES_PER_TICK)
           : merged,
+        fvst: fvstMerged.length > MAX_SUBFRAMES_PER_TICK
+          ? fvstMerged.slice(fvstMerged.length - MAX_SUBFRAMES_PER_TICK)
+          : fvstMerged,
+        fpvst: fpvstMerged.length > MAX_SUBFRAMES_PER_TICK
+          ? fpvstMerged.slice(fpvstMerged.length - MAX_SUBFRAMES_PER_TICK)
+          : fpvstMerged,
       };
     }
     return;                                                    // stale / out of order
@@ -8617,12 +9069,21 @@ function enqueueClientInput(session, decoded) {
   // newest are kept because they are the freshest input; the client legitimately sends about three.
   q.push({
     clientTick,
-    // The two server ticks the client was drawing between when it built this input — what a shot in
-    // it must be lag-compensated against (see withLagComp), not the newest packet received.
-    vst: Number(decoded && decoded[2]), pvst: Number(decoded && decoded[0]),
+    // The newest server tick the client had when it built this tick's input (currentServerTick). The
+    // client numbers its predicted states from it (serverView1.tick + ticksAhead + 1), and its shot
+    // ids carry that number — see the shot comparison.
+    vst: Number(decoded && decoded[2]),
     frames: frames.length > MAX_SUBFRAMES_PER_TICK
       ? frames.slice(frames.length - MAX_SUBFRAMES_PER_TICK)
       : frames,
+    // The same, per sub-frame: a tick's input can arrive in several packets, and a shot's id carries
+    // the server tick of the packet holding the frame that fired.
+    fvst: (frames.length > MAX_SUBFRAMES_PER_TICK ? frames.slice(frames.length - MAX_SUBFRAMES_PER_TICK) : frames)
+      .map(() => Number(decoded && decoded[2])),
+    // ...and the OLDER of the two server ticks it was interpolating between (previousServerTick):
+    // the pair the shot's lag-comp rewind must use (see withLagComp).
+    fpvst: (frames.length > MAX_SUBFRAMES_PER_TICK ? frames.slice(frames.length - MAX_SUBFRAMES_PER_TICK) : frames)
+      .map(() => Number(decoded && decoded[0])),
   });
   session._enqCount = (session._enqCount || 0) + 1;
   // See INPUT_QUEUE_MAX_TICKS: this bound is not just a memory guard, it is what keeps a stale
@@ -8785,8 +9246,6 @@ function processBufferedTick(session, globalTick, sessions) {
   for (let i = 0; i < n; i++) {
     const batch = q.shift();
     noteClientTickPlayed(playerState);
-    playerState._playViewTicks = Number.isFinite(batch.vst)
-      ? { curr: batch.vst, prev: Number.isFinite(batch.pvst) ? batch.pvst : batch.vst } : null;
     // ── Why this is wrapped, and why the echo advances in `finally` ──────────────────────────
     // The client's reconciler is TICK-INDEXED: it looks up its own prediction by the client tick
     // the server echoes back. The batch is already shift()ed off the queue by this point, so if
@@ -8824,8 +9283,9 @@ function processBufferedTick(session, globalTick, sessions) {
       // means their body's position is not what they are looking through anyway.
       if (intermissionFreezeTicks() > 0) {
         for (const frame of batch.frames) foldInputFrameIntoSim(playerState, frame);
-        if (playerState.velocity) { playerState.velocity.x = 0; playerState.velocity.y = 0; playerState.velocity.z = 0; }
-        if (playerState._ps && playerState._ps.Qyaswvo) {
+        const stop = wireFreezeTicks() > 0;   // else their last speed stays, as official (the next round respawns)
+        if (stop && playerState.velocity) { playerState.velocity.x = 0; playerState.velocity.y = 0; playerState.velocity.z = 0; }
+        if (stop && playerState._ps && playerState._ps.Qyaswvo) {
           playerState._ps.Qyaswvo.x = 0; playerState._ps.Qyaswvo.y = 0; playerState._ps.Qyaswvo.z = 0;
         }
         recordPositionSnapshot(session, globalTick);
@@ -8860,6 +9320,11 @@ function processBufferedTick(session, globalTick, sessions) {
       // sub-frames carry the render alpha (frameDeltaTime) the client fired from.
       {
         const _t0 = Date.now();
+        playerState._prevSimViewTick = playerState._simViewTick;
+        playerState._simClientTick = batch.clientTick;
+        playerState._simViewTick = batch.vst;
+        playerState._simFrameViewTicks = batch.fvst || null;
+        playerState._simFramePrevViewTicks = batch.fpvst || null;
         preTickFire(playerState, batch.frames);
         _addSimSubTiming("preTickFire", Date.now() - _t0);
       }
@@ -9115,6 +9580,12 @@ function _integrateWithExtractedPhysics(playerState, serverTick, explicitFrames)
           `t=${serverTick} fired=${playerState._firingThisTick?1:0} atc=${ps.Qezh4wz} pitchOff=${(ps.Qd0yy90||0).toFixed(4)} ammo=${playerState.gunAmmo} reload=${playerState.reloadTicks||0} | sprint=${ps.Q2xg3ev?1:0} crouch=${ps.Q2r3ysn?1:0} grnd=${ps.Q9t2fit?1:0} vy=${ps.Qyaswvo.y.toFixed(2)}\n`);
       } catch (e) {}
     }
+    // Weapon switching, BEFORE the movement as in the client's PlayerState.tick: the tick of a switch already
+    // walks at the new weapon's speed and by its sprint and zoom rules.
+    processWeaponSwitch(playerState, curHeld, newlyPressed);
+    // Re-sync the weapon onto the physics state: the copy at the top of this tick ran BEFORE the switch.
+    // Also leaves ps consistent with what opcode 127 emits, which is what test:fields asserts.
+    if (Number.isFinite(playerState.equippedWeaponId)) ps.Qslw9vf = playerState.equippedWeaponId;
     if (SUBFRAME_MOVE && rawInputFrames.length > 0) {
       // Per-sub-frame movement (matches the LIVE client, for echo=-1 peer parity). Strip per-frame
       // lookDelta (index 3) so look stays at the folded end-of-tick yaw set above — isolates the
@@ -9148,13 +9619,6 @@ function _integrateWithExtractedPhysics(playerState, serverTick, explicitFrames)
     if (_brCfg) phys.updateCanUseGlideNow(gs, ps, _wasGrounded, _brCfg, WEAPON_DB);
     else ps.Qf62txz = false;
 
-    // Weapon switching uses the same merged held/pressed action sets as movement.
-    processWeaponSwitch(playerState, curHeld, newlyPressed);
-    // Re-sync the weapon onto the physics state: the copy at the top of this tick ran BEFORE the
-    // switch, so without this ps.Qslw9vf trails the mirror by a tick and g() would evaluate the next
-    // tick's weapon-dependent rules (noSprint, speed, zoom) against the weapon we just put away.
-    // Also leaves ps consistent with what opcode 127 emits, which is what test:fields asserts.
-    if (Number.isFinite(playerState.equippedWeaponId)) ps.Qslw9vf = playerState.equippedWeaponId;
     // Active-ability (grenade) cast — reset the one-tick flag (g() does this each tick),
     // then cast on a grenade key release. Drains abilityTimer1 (Qctsdxf); see processGrenadeCast.
     playerState.justUsedActiveAbility = false;
@@ -10222,6 +10686,11 @@ function appendPlayerTickBody(body, playerId, playerState = createPlayerSimState
       // `0 === actionTickCounter` (:51539) and the fire pose likewise (:48137). Hardcoding 9999
       // meant peers took damage from an idle-looking, never-swinging model.
       146, Number.isFinite(playerState.actionTickCounter) ? playerState.actionTickCounter : 9999,
+      // 147 ticksSinceLastBurst, 148 ticksSinceLastMove: to the player themselves, as official. The client
+      // counts them on by one a packet; left out, its copy drifted, and a correction took it: the spread of
+      // the next shots (which reads ticksSinceLastMove) then differed from the server's.
+      ...(forPeer ? [] : [147, Number.isFinite(_psOf(playerState).Qwx5aeh) ? _psOf(playerState).Qwx5aeh : 9999,
+        148, Number.isFinite(_psOf(playerState).Qezdgca) ? _psOf(playerState).Qezdgca : 9999]),
       // 149 Qezbnmf — ticks since the last jump. Was hardcoded 9999, so it was never 0 and peers
       // never showed a jump puff.
       149, Number.isFinite(playerState.jumpTick) ? playerState.jumpTick : 9999,
@@ -10274,7 +10743,7 @@ function appendPlayerTickBody(body, playerId, playerState = createPlayerSimState
         // Only in the player's own copy: it holds their prediction. In the others' it would say "dead", and the
         // client's winner camera (living players, deadCounter 0, the best score) could only ever pick yourself.
         // Official servers send 0 for everyone alive at the end of a match.
-        forPeer ? 0 : intermissionFreezeTicks(),
+        forPeer ? 0 : wireFreezeTicks(),
       ),
       // 170-176: lastHitInfo — emitted ONLY the tick a player is hit (then cleared after broadcast),
       // so every client shows the victim's damage-direction indicator + hit reaction. Strict
@@ -10340,6 +10809,8 @@ function appendPlayerTickBody(body, playerId, playerState = createPlayerSimState
       // pinned it high so the blind formula `energyCharge - 0.01*Qwv47ix` was always ≤ 0,
       // meaning the white screen could never appear). Reset to 0 on flash detonation, then
       // incremented each tick to fade the blind.
+      // 189 lastBounceGroundStrength: how hard that landing was (the camera's dip).
+      189, round(_psOf(playerState).Qv1setn || 0, 6),
       // 190 Qd2e7ku — ticks since a hard landing (touching down with vy < -0.2). Drives a landing
       // effect phased on (Qd2e7ku + partialTick) / 20 (:53326). The client resets it inside its own
       // movement step, which it never runs for PEERS, so peers never showed the landing effect.
@@ -10355,11 +10826,6 @@ function appendPlayerTickBody(body, playerId, playerState = createPlayerSimState
       // respawning peer was always interpolated and visibly slid across the map from their death
       // spot to their spawn point.
       196, Number.isFinite(_psOf(playerState).Qett9p1) ? _psOf(playerState).Qett9p1 : 0,
-      // 147 Qwx5aeh (burst-fire window) and 148 Qezdgca (ticks since the player last moved, which
-      // feeds movement spread at :43989) are deliberately absent. Both are reset by paths the CLIENT
-      // simulates for itself and we do not own server-side — we have no burst-fire implementation at
-      // all — so putting our value on the wire would overwrite a correct client value with a wrong
-      // one. They are advanced in integratePlayerSim purely so our copy is not frozen.
       197, Math.max(0, Number.isFinite(playerState.qwv47ix) ? playerState.qwv47ix : 0),
       // 198: energyCharge = flash-blind intensity. flashWhiteDiv.opacity = 0.5*max(energyCharge
       // - 0.01*Qwv47ix, 0)^2. Server-authoritative (the client's own flash detection never
@@ -11246,17 +11712,33 @@ function currentMapAmbient() {
 // canSendInput=false / isGameActive=false, sends signal 4, and has to re-init its renderer. That
 // teardown is what left peers invisible and shooting dead after every round. A same-map round
 // restart needs no reload — the server already respawns everyone and resets stats.
-function advanceMap() {
+//
+// The server changes with them: the next map is loaded while the scoreboard shows (prepareNextMap), and only a
+// loaded one is changed to. It used to send the clients the next map and go on simulating the old one's walls.
+let _nextMap = null;   // { url, loaded }
+function _nextRotationUrl() {
   const rot = mapRotation();
-  if (rot.length <= 1) return false;          // single map: no reload, no teardown
-  match.mapIndex = (match.mapIndex + 1) % rot.length;
-  match.mapGeneration += 1;
-  // The rotation overrides an admin pick, so its title/art must go with it.
-  match.mapUrlOverride = null;
+  return rot.length > 1 ? rot[(match.mapIndex + 1) % rot.length] : null;
+}
+function prepareNextMap() {
+  const url = _nextRotationUrl();
+  if (!url) return null;
+  if (_nextMap && _nextMap.url === url) return _nextMap.done;
+  const mine = _nextMap = { url, loaded: null };
+  return mine.done = Promise.resolve().then(() => mapLoader.loadMap(url)).then((loaded) => { mine.loaded = loaded; }, (e) => {
+    if (_nextMap === mine) _nextMap = null;   // tried again at the next round's end
+    console.error(`[evio-local] map rotation: ${url} could not be loaded (${(e && e.message) || e}) — staying on this map`);
+  });
+}
+function advanceMap() {
+  const url = _nextRotationUrl();
+  if (!url) return false;                     // single map: no reload, no teardown
+  const ready = _nextMap && _nextMap.url === url ? _nextMap.loaded : null;
+  if (!ready) { prepareNextMap(); return false; }   // still loading: another round here
+  _nextMap = null;
+  match.mapIndex = (match.mapIndex + 1) % mapRotation().length;
+  _setMap(ready);
   mapLoader.clearTestMap();
-  const next = mapLoader.findMap(currentMapUrl());
-  match.mapTitle = next ? next.title : "Bishop";
-  match.mapThumbUrl = next ? next.thumbUrl : null;
   return true;
 }
 
@@ -11356,6 +11838,20 @@ async function loadTestMap(sessions, bytes, name) {
 // The part of a map change shared by catalogue and test maps: swap the collision world, announce
 // the new map to clients (generation bump) and put everyone on its spawns.
 function applyLoadedMap(sessions, loaded) {
+  _setMap(loaded);
+  // Entities are positioned in the OLD geometry — a mine floating where a wall used to be is at
+  // best confusing and at worst still lethal. Drop them with the world they belonged to.
+  clearAllEntities("map switch");
+  // Re-seat everyone on the NEW map. Deliberately NOT startNewRound: that advances the ROTATION
+  // (double-stepping the map) and, for a single-map rotation, would report "no change" and skip
+  // the re-bootstrap entirely — which is what left players frozen after a switch.
+  respawnAll(sessions);
+  for (const s of sessions.values()) if (s && s.accepted) resetSessionInputStream(s);
+  match.reintroTicks = 120;
+  resetMatchTimer();
+}
+// The new world itself, for an admin's switch and the rotation.
+function _setMap(loaded) {
   bpw.setActiveWorld({
     world: loaded.world, spawns: loaded.spawns, teleporters: loaded.teleporters,
     navmesh: loaded.navmesh, pickupPoints: loaded.pickupPoints, objectivePoints: loaded.objectivePoints, bombSites: loaded.bombSites, brCircle: loaded.brCircle,
@@ -11366,22 +11862,12 @@ function applyLoadedMap(sessions, loaded) {
   match.mapTitle = loaded.map.title;
   match.mapThumbUrl = loaded.map.thumbUrl || null;
   match.teleporterUseTicks = [];
-  // Entities are positioned in the OLD geometry — a mine floating where a wall used to be is at
-  // best confusing and at worst still lethal. Drop them with the world they belonged to.
-  clearAllEntities("map switch");
-  // Same reasoning: the OLD map's pickup points/state mean nothing on the new geometry (different
+  // The OLD map's pickup points/state mean nothing on the new geometry (different
   // count, different positions) — drop and rebuild fresh rather than carry stale cooldowns over.
   // No separate bootstrap queue to clear: buildWeaponPickupBlock resends the FULL live state to
   // every recipient every tick (see its header comment), so the new state simply appears next tick.
   _resetPickupState();
   match.mapGeneration += 1;          // triggers the client-side reload + teardown
-  // Re-seat everyone on the NEW map. Deliberately NOT startNewRound: that advances the ROTATION
-  // (double-stepping the map) and, for a single-map rotation, would report "no change" and skip
-  // the re-bootstrap entirely — which is what left players frozen after a switch.
-  respawnAll(sessions);
-  for (const s of sessions.values()) if (s && s.accepted) resetSessionInputStream(s);
-  match.reintroTicks = 120;
-  resetMatchTimer();
 }
 
 // Reset every player for a fresh start: stats cleared, alive, full ammo, seated on the ACTIVE map's
@@ -11450,6 +11936,9 @@ function startNewRound(sessions) {
   if (isInfection()) dealInfection(sessions);
   else if (isTeamMode()) reshuffleTeams(sessions);
   resetMatchTimer();
+  // Cycle the map only at a ROUND boundary (an admin map switch does its own thing), and before the
+  // respawn: everyone is seated on the new map's spawns.
+  const changed = advanceMap();
   respawnAll(sessions);
   // Survival: clear every session's out-state and reset the wave clock — a new round is a fresh
   // run regardless of how the last one ended (timer or wipe). Harmless no-op in deathmatch
@@ -11474,8 +11963,6 @@ function startNewRound(sessions) {
   // coordinates that no longer meant anything. A round is a fresh start for scores and positions; it
   // has to be one for the things people left lying around too.
   clearAllEntities("round start");
-  // Cycle the map only at a ROUND boundary. An admin map switch does its own thing.
-  const changed = advanceMap();
   if (changed) {
     // A real map change tears the client down (see advanceMap). Every client then needs a COMPLETE
     // first-spawn body — a movement tick body has no weapon/stats/identity and cannot rebuild an
@@ -11520,6 +12007,7 @@ function tickMatch(sessions) {
     // Round over: switch to the scoreboard phase. The client hides weapons and shows
     // "Next round in X" derived from (400 + Qpm8qez) / matchDuration.
     match.gameMode = ROUND_END_GAMEMODE;
+    prepareNextMap();
     const board = [...sessions.values()]
       .filter((s) => s && s.accepted && s.playerState)
       .map((s) => `${s.displayName}=${s.playerState.kills || 0}/${s.playerState.deaths || 0}`)
@@ -12716,6 +13204,11 @@ function getStatus() {
       lookApplied: s._lookRecv && s.playerState
         ? +((s.playerState._lookApplied || 0) / s._lookRecv).toFixed(4) : null,
       lookLost: +(s._lookLost || 0).toFixed(3),
+      // shotAuthority=server: how often this player's #SHOT# ray disagreed with the server's.
+      rayCheck: s.playerState && s.playerState._rayCheck ? {
+        checks: s.playerState._rayCheck.checks, disagree: s.playerState._rayCheck.disagree,
+        worstDeg: +s.playerState._rayCheck.worstDeg.toFixed(3), worstOrigin: +s.playerState._rayCheck.worstOrigin.toFixed(3),
+      } : null,
       // Rotation that arrived AFTER its tick was simulated and was carried into the next one. At
       // inputBufferDepth 0 this is the cost of dropping the buffer: the input is not lost, but it
       // lands a tick late, so with reconciliation ON each carried frame can produce a correction.
@@ -12754,6 +13247,7 @@ function getStatus() {
     draining: !!_live.draining,
     tickErrors: _live.tickErrors || 0,
     gameMode: GAME_MODE,
+    shotCompare: SHOT_COMPARE ? shotCompareSummary() : null,
     // Tick-budget health. tickOverruns rising is the earliest warning of overload — it climbs before
     // the measured tickRate visibly falls, because a few slow ticks are absorbed by the scheduler.
     tickOverruns: _live.tickOverruns || 0,
@@ -15298,6 +15792,8 @@ const serverExports = {
   framesShowIntent,
   isIntermission,
   intermissionFreezeTicks,
+  wireFreezeTicks,
+  prepareNextMap,
   _sanitizeAbilitySeed,
   refreshMagazineCapacity,
   MAX_ABILITY_SEED_LEN,

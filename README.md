@@ -74,9 +74,9 @@ thread. ev.io's own client only handles login, menus, matchmaking and chat meanw
   graphics card.
 - **Needs** a browser and graphics card with WebGPU. Without it, or when ev.io releases a version the
   accelerator does not know, ev.io's own client plays and a message says why.
-- **Speed** depends on the PC. On a laptop's Radeon 780M at 1280×720, without a frame cap, it ran at
-  211 and 218 fps in two runs, ev.io's own client at 174 and 185. The first half second after it
-  starts can stutter.
+- **Speed** depends on the PC. On a mini PC with an Intel N100 it plays at 55-60 fps most of the time,
+  ev.io's own client at 20-30 (shadows, anti-aliasing and environment effects off, Auto Resolution
+  on). The first half second after it starts can stutter.
 - It gives **no advantage** in play: it shows what ev.io shows and sends the same kind of input. It
   looks close to ev.io, not identical.
 - It is an unofficial client, also in official rooms. If you would rather not use one there, leave it
