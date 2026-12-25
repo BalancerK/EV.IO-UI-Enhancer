@@ -1743,8 +1743,12 @@ window.addEventListener('load', () => {
     // webgpu/client.js (MAIN world) cannot ask Chrome where the extension's files are: told here,
     // at once and again when it asks (either script can be the first).
     const WEBGPU_KEY = 'evioWebGPU';
-    const webgpuSetting = () => { try { return localStorage.getItem(WEBGPU_KEY) === '1'; } catch (e) { return false; } };
-    const webgpuAtLoad = webgpuSetting();
+    const storedSwitch = (key) => { try { return localStorage.getItem(key) === '1'; } catch (e) { return false; } };
+    const webgpuAtLoad = storedSwitch(WEBGPU_KEY);
+    // The desktop app (EV.IO-Client, apps/desktop) says so in its user agent; it reads this setting at each page.
+    const DESKTOP_APP = /\bEV\.IOClient\//.test(navigator.userAgent);
+    const UNCAPPED_KEY = 'evioDesktopUncapped';
+    const uncappedAtLoad = storedSwitch(UNCAPPED_KEY);
     function sendWebgpuBase() {
         window.postMessage({ source: RELAY_MSG_SOURCE, type: 'webgpu-base', base: chrome.runtime.getURL('') }, window.location.origin);
     }
@@ -1904,17 +1908,26 @@ window.addEventListener('load', () => {
         box.id = 'ev-experimental';
         const h = document.createElement('h5');
         h.textContent = 'Experimental Features';
+        box.appendChild(h);
+        const says = navigator.gpu ? 'Plays ev.io with a faster WebGPU client. Starts by itself on every visit. F3 in a match shows its debug log.'
+            : 'This browser has no WebGPU, so ev.io\'s own client keeps playing even when this is on.';
+        experimentalSwitch(box, 'ev-webgpu-enabled', 'WebGPU accelerator', says, WEBGPU_KEY, webgpuAtLoad);
+        if (DESKTOP_APP) experimentalSwitch(box, 'ev-desktop-uncapped', 'Unlimited FPS', 'No frame limit, also over ev.io\'s Frame Cap. Uses more power and makes more heat. After the refresh the app restarts by itself.', UNCAPPED_KEY, uncappedAtLoad);
+        return box;
+    }
+    // one switch: its value in the page's localStorage under `key`; a change needs a refresh
+    function experimentalSwitch(box, id, name, says, key, atLoad) {
         const row = document.createElement('div');
         row.className = 'ev-webgpu-row';
         const label = document.createElement('label');
-        label.htmlFor = 'ev-webgpu-enabled';
-        label.textContent = 'WebGPU accelerator';
+        label.htmlFor = id;
+        label.textContent = name;
         const sw = document.createElement('label');
         sw.className = 'switch';
         const input = document.createElement('input');
         input.type = 'checkbox';
-        input.id = 'ev-webgpu-enabled';
-        input.checked = webgpuSetting();
+        input.id = id;
+        input.checked = storedSwitch(key);
         const slider = document.createElement('span');
         slider.className = 'slider';
         sw.appendChild(input);
@@ -1924,19 +1937,16 @@ window.addEventListener('load', () => {
         const hint = document.createElement('small');
         hint.className = 'form-text';
         hint.style.opacity = '0.7';
-        hint.textContent = 'Plays ev.io with a faster WebGPU client. Starts by itself on every visit. F3 in a match shows its debug log.';
-        if (!navigator.gpu) hint.textContent = 'This browser has no WebGPU, so ev.io\'s own client keeps playing even when this is on.';
+        hint.textContent = says;
         input.addEventListener('change', () => {
-            try { localStorage.setItem(WEBGPU_KEY, input.checked ? '1' : '0'); } catch (e) { /* storage blocked */ }
-            input.checked = webgpuSetting();
+            try { localStorage.setItem(key, input.checked ? '1' : '0'); } catch (e) { /* storage blocked */ }
+            input.checked = storedSwitch(key);
             const old = document.getElementById('ev-webgpu-notice');
             if (old) old.remove();
-            if (input.checked !== webgpuAtLoad) showWebgpuNotice(`Refresh the page to turn the WebGPU accelerator ${input.checked ? 'on' : 'off'}.`, true);
+            if (input.checked !== atLoad) showWebgpuNotice(`Refresh the page to turn ${name === 'WebGPU accelerator' ? 'the ' : ''}${name} ${input.checked ? 'on' : 'off'}.`, true);
         });
-        box.appendChild(h);
         box.appendChild(row);
         box.appendChild(hint);
-        return box;
     }
     function showWebgpuNotice(text, refresh) {
         const old = document.getElementById('ev-webgpu-notice');
