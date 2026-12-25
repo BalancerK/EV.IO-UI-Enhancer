@@ -26,6 +26,8 @@ plays ev.io in place of the game's own:
 
 **Fixes**
 
+- Security: names, pictures, links and chat from other players and hosts in custom lobbies can no longer put code into your
+  page. Update before you play in lobbies of people you do not know.
 - Hosted lobbies get their first map from ev.io when you start hosting; the extension no longer carries a map file. If it cannot
   be loaded, hosting says why and can be tried again.
 - Custom lobbies: recoil no longer drifts from the server's while you keep firing.

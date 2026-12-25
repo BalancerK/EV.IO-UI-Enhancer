@@ -24147,7 +24147,15 @@ var EvioSim = (() => {
     const s2 = raw.trim();
     if (!s2 || s2.length > MAX_URL_LEN) return null;
     if (!/^(https?:\/\/|\/)/i.test(s2)) return null;
+    if (/[<>"`\s\\]/.test(s2)) return null;
     return s2;
+  }
+  function _safeName(raw) {
+    return String(raw).replace(/[<>"`\u0000-\u001f\u007f]/g, "").trim().slice(0, 32);
+  }
+  function _safeLook(field, raw) {
+    if (field === "skinRarity") return typeof raw === "string" && /^[\w -]{1,32}$/.test(raw) ? raw : null;
+    return _boundedUrl(raw);
   }
   function parseJoinMessage(text) {
     if (!text.startsWith(";")) return null;
@@ -32322,7 +32330,7 @@ var EvioSim = (() => {
     }
     for (const f2 of ["thumbUrl", "skinRarity", "clanImgUrl", "clanLink"]) {
       if (typeof data[f2] === "string" && data[f2] && data[f2] !== session[f2]) {
-        session[f2] = data[f2];
+        session[f2] = _safeLook(f2, data[f2]);
         changed = true;
       }
     }
@@ -32330,7 +32338,7 @@ var EvioSim = (() => {
       const allowed = /* @__PURE__ */ new Set(["autoRifleSkinUrl", "handCannonSkinUrl", "laserRifleSkinUrl", "burstRifleSkinUrl", "sweeperSkinUrl", "swordSkinUrl"]);
       const ws2 = {};
       for (const [k2, v2] of Object.entries(data.weaponSkins)) {
-        if (allowed.has(k2) && typeof v2 === "string" && v2) ws2[k2] = v2;
+        if (allowed.has(k2) && _boundedUrl(v2)) ws2[k2] = _boundedUrl(v2);
       }
       session.weaponSkins = Object.keys(ws2).length ? ws2 : null;
       changed = true;
@@ -35191,8 +35199,8 @@ ${match.mapThumbUrl || ""}`;
               for (const s2 of sessions.values()) {
                 if (s2 && s2.playerState) s2.playerState._statsSendCount = STATS_SEND_RELIABILITY_TICKS;
               }
-              if (join && typeof join.name === "string" && join.name.trim()) {
-                session.displayName = join.name.trim().slice(0, 32);
+              if (join && typeof join.name === "string" && _safeName(join.name)) {
+                session.displayName = _safeName(join.name);
               }
               if (join && Number.isFinite(join.uid)) {
                 session.uid = join.uid;
@@ -35235,14 +35243,14 @@ ${match.mapThumbUrl || ""}`;
                 session.skinUrl = _boundedUrl(join.skinUrl);
               }
               if (join && typeof join.thumbUrl === "string" && join.thumbUrl) session.thumbUrl = _boundedUrl(join.thumbUrl);
-              if (join && typeof join.skinRarity === "string" && join.skinRarity) session.skinRarity = join.skinRarity;
+              if (join && typeof join.skinRarity === "string" && join.skinRarity) session.skinRarity = _safeLook("skinRarity", join.skinRarity);
               if (join && typeof join.clanImgUrl === "string" && join.clanImgUrl) session.clanImgUrl = _boundedUrl(join.clanImgUrl);
-              if (join && typeof join.clanLink === "string" && join.clanLink) session.clanLink = join.clanLink;
+              if (join && typeof join.clanLink === "string" && join.clanLink) session.clanLink = _safeLook("clanLink", join.clanLink);
               if (join && join.weaponSkins && typeof join.weaponSkins === "object") {
                 const allowed = /* @__PURE__ */ new Set(["autoRifleSkinUrl", "handCannonSkinUrl", "laserRifleSkinUrl", "burstRifleSkinUrl", "sweeperSkinUrl", "swordSkinUrl"]);
                 const ws22 = {};
                 for (const [k2, v2] of Object.entries(join.weaponSkins)) {
-                  if (allowed.has(k2) && typeof v2 === "string" && v2) ws22[k2] = v2;
+                  if (allowed.has(k2) && _boundedUrl(v2)) ws22[k2] = _boundedUrl(v2);
                 }
                 session.weaponSkins = Object.keys(ws22).length ? ws22 : null;
               }
@@ -35691,6 +35699,8 @@ ${match.mapThumbUrl || ""}`;
     wireFreezeTicks,
     prepareNextMap,
     _sanitizeAbilitySeed,
+    _safeName,
+    _safeLook,
     refreshMagazineCapacity,
     MAX_ABILITY_SEED_LEN,
     getSessions: () => _live.sessions || /* @__PURE__ */ new Map(),

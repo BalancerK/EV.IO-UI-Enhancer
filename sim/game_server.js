@@ -1544,7 +1544,22 @@ function _boundedUrl(raw) {
   const s = raw.trim();
   if (!s || s.length > MAX_URL_LEN) return null;
   if (!/^(https?:\/\/|\/)/i.test(s)) return null;   // absolute http(s) or a site-relative path
+  if (/[<>"`\s\\]/.test(s)) return null;            // the client writes it into an HTML attribute
   return s;
+}
+
+// The client writes names into the kill feed and the scoreboard as raw HTML (as it does chat, see
+// escapeChatHtml), so a name like `<img src=x onerror=...>` would run in every other player's page.
+// The characters HTML needs are taken out rather than escaped: name tags are drawn, not HTML.
+function _safeName(raw) {
+  return String(raw).replace(/[<>"`\u0000-\u001f\u007f]/g, "").trim().slice(0, 32);
+}
+
+// What a client says about its looks (join and live change alike). Same reason: the avatar, the clan
+// picture and link and the rarity (a CSS class) all end up in the scoreboard's HTML.
+function _safeLook(field, raw) {
+  if (field === "skinRarity") return typeof raw === "string" && /^[\w -]{1,32}$/.test(raw) ? raw : null;
+  return _boundedUrl(raw);
 }
 
 function parseJoinMessage(text) {
@@ -11468,7 +11483,7 @@ function applyLiveLoadout(session, playerState, jsonStr, sessions) {
   // Changing skin also changes the avatar thumb and its rarity frame, so these ride the same
   // live-update path rather than waiting for a rejoin.
   for (const f of ["thumbUrl", "skinRarity", "clanImgUrl", "clanLink"]) {
-    if (typeof data[f] === "string" && data[f] && data[f] !== session[f]) { session[f] = data[f]; changed = true; }
+    if (typeof data[f] === "string" && data[f] && data[f] !== session[f]) { session[f] = _safeLook(f, data[f]); changed = true; }
   }
   if (data.weaponSkins && typeof data.weaponSkins === "object") {
     // Allow-list updated to the current (ev.io 1-7-1) AdditionalUserInfo field names — see
@@ -11476,7 +11491,7 @@ function applyLiveLoadout(session, playerState, jsonStr, sessions) {
     const allowed = new Set(["autoRifleSkinUrl", "handCannonSkinUrl", "laserRifleSkinUrl", "burstRifleSkinUrl", "sweeperSkinUrl", "swordSkinUrl"]);
     const ws2 = {};
     for (const [k, v] of Object.entries(data.weaponSkins)) {
-      if (allowed.has(k) && typeof v === "string" && v) ws2[k] = v;
+      if (allowed.has(k) && _boundedUrl(v)) ws2[k] = _boundedUrl(v);
     }
     session.weaponSkins = Object.keys(ws2).length ? ws2 : null;
     changed = true;
@@ -15126,8 +15141,8 @@ function startServer() {
             // join always carries `uid` (l.Qwhs9ib.uid[0].value); the userscript bridge
             // augments it with the real account `name` (and later loadout/skin). The
             // `token`/`adminPass` are secrets — never read, stored, or echoed (redact()).
-            if (join && typeof join.name === "string" && join.name.trim()) {
-              session.displayName = join.name.trim().slice(0, 32);
+            if (join && typeof join.name === "string" && _safeName(join.name)) {
+              session.displayName = _safeName(join.name);
             }
             if (join && Number.isFinite(join.uid)) {
               session.uid = join.uid;
@@ -15198,16 +15213,16 @@ function startServer() {
             // Avatar + clan cosmetics (see the session-field comments). All optional: a missing
             // value just leaves that prop unsent, which is how the client treats an absent field.
             if (join && typeof join.thumbUrl === "string" && join.thumbUrl) session.thumbUrl = _boundedUrl(join.thumbUrl);
-            if (join && typeof join.skinRarity === "string" && join.skinRarity) session.skinRarity = join.skinRarity;
+            if (join && typeof join.skinRarity === "string" && join.skinRarity) session.skinRarity = _safeLook("skinRarity", join.skinRarity);
             if (join && typeof join.clanImgUrl === "string" && join.clanImgUrl) session.clanImgUrl = _boundedUrl(join.clanImgUrl);
-            if (join && typeof join.clanLink === "string" && join.clanLink) session.clanLink = join.clanLink;
+            if (join && typeof join.clanLink === "string" && join.clanLink) session.clanLink = _safeLook("clanLink", join.clanLink);
             if (join && join.weaponSkins && typeof join.weaponSkins === "object") {
               // Keep only string URL values keyed by the known AdditionalUserInfo fields (see
               // buildPropRoster's own comment — these are the current, ev.io 1-7-1 names).
               const allowed = new Set(["autoRifleSkinUrl", "handCannonSkinUrl", "laserRifleSkinUrl", "burstRifleSkinUrl", "sweeperSkinUrl", "swordSkinUrl"]);
               const ws2 = {};
               for (const [k, v] of Object.entries(join.weaponSkins)) {
-                if (allowed.has(k) && typeof v === "string" && v) ws2[k] = v;
+                if (allowed.has(k) && _boundedUrl(v)) ws2[k] = _boundedUrl(v);
               }
               session.weaponSkins = Object.keys(ws2).length ? ws2 : null;
             }
@@ -15817,6 +15832,8 @@ const serverExports = {
   wireFreezeTicks,
   prepareNextMap,
   _sanitizeAbilitySeed,
+  _safeName,
+  _safeLook,
   refreshMagazineCapacity,
   MAX_ABILITY_SEED_LEN,
   getSessions: () => _live.sessions || new Map(),

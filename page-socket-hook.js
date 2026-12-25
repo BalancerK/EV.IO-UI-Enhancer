@@ -782,6 +782,87 @@
         };
     }
 
+    // ── What a custom lobby sends us ──
+    //
+    // ev.io's client writes names, chat, pictures and links into its page as raw HTML. Its own servers can
+    // be trusted with that; a custom lobby is another player's computer. So every string a lobby sends is
+    // made harmless here, before ev.io's client or the accelerator reads it. Honest hosts already do this
+    // for what other players send them (sim/game_server.js: _safeName, _boundedUrl, escapeChatHtml).
+    const SCRIPT_LINK = /^[\s\u0000-\u001f]*(?:javascript|data|vbscript):/i;
+    function safeText(s) {
+        if (SCRIPT_LINK.test(s.replace(/[\t\r\n]/g, ''))) return ''; // (a browser skips these inside a link)
+        return s.replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+    // field_weapon_data (the weapon table in the join answer) is JSON in a string, which ev.io only parses:
+    // cleaned inside, its own quotes kept. No other string may keep them.
+    function safeJson(v, key) {
+        if (typeof v === 'string') {
+            if (key !== 'field_weapon_data') return safeText(v);
+            try { return JSON.stringify(safeJson(JSON.parse(v))); } catch (e) { return '{}'; }
+        }
+        if (Array.isArray(v)) return v.map((x) => safeJson(x));
+        if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [safeText(k), safeJson(x, k)]));
+        return v;
+    }
+    // Text frames: "~<n>`<json>" (chat, notices, looks) and "`<json>" (answers). Unreadable: dropped.
+    function safeTextFrame(text) {
+        const at = text.indexOf('`');
+        if (at < 0) return SCRIPT_LINK.test(text) || /[<>]/.test(text) ? null : text;
+        if (!/^~?\d*$/.test(text.slice(0, at))) return null;
+        const json = text.slice(at + 1);
+        if (!json) return text;
+        try { return text.slice(0, at + 1) + JSON.stringify(safeJson(JSON.parse(json))); } catch (e) { return null; }
+    }
+    // State packets are msgpack. Walked without decoding; in its strings < > " become ( ) ', control characters
+    // spaces, and a script link loses its scheme, byte for byte, so that nothing else in the packet moves. Unreadable: false.
+    function makePacketSafe(b) {
+        const view = new DataView(b.buffer, b.byteOffset, b.byteLength), end = b.length;
+        let i = 0, left = 1;
+        const text = (n) => {
+            if (i + n > end) throw new RangeError('string past the end');
+            const to = i + n;
+            for (let j = i; j < to; j++) { const c = b[j]; if (c === 0x3c) b[j] = 0x28; else if (c === 0x3e) b[j] = 0x29; else if (c === 0x22) b[j] = 0x27; else if (c < 0x20) b[j] = 0x20; }
+            // (a scheme is short: look at the start only)
+            if (n > 4) { const start = String.fromCharCode(...b.subarray(i, Math.min(to, i + 64))); if (SCRIPT_LINK.test(start)) b[i + start.indexOf(':')] = 0x5f; }
+            i = to;
+        };
+        const skip = (n) => { i += n; if (i > end) throw new RangeError('value past the end'); };
+        try {
+            while (left > 0) {
+                if (i >= end) return false;
+                left--;
+                const t = b[i++];
+                if (t < 0x80 || t >= 0xe0) continue;                    // small numbers
+                if (t < 0x90) { left += (t & 15) * 2; continue; }         // small map
+                if (t < 0xa0) { left += t & 15; continue; }              // small array
+                if (t < 0xc0) { text(t & 31); continue; }                // short string
+                switch (t) {
+                    case 0xc0: case 0xc2: case 0xc3: break;              // nil, false, true
+                    case 0xc4: skip(1 + b[i]); break;                    // bytes
+                    case 0xc5: skip(2 + view.getUint16(i)); break;
+                    case 0xc6: skip(4 + view.getUint32(i)); break;
+                    case 0xc7: skip(2 + b[i]); break;                    // extension
+                    case 0xc8: skip(3 + view.getUint16(i)); break;
+                    case 0xc9: skip(5 + view.getUint32(i)); break;
+                    case 0xcc: case 0xd0: skip(1); break;                // numbers
+                    case 0xcd: case 0xd1: skip(2); break;
+                    case 0xca: case 0xce: case 0xd2: skip(4); break;
+                    case 0xcb: case 0xcf: case 0xd3: skip(8); break;
+                    case 0xd4: case 0xd5: case 0xd6: case 0xd7: case 0xd8: skip(1 + (1 << (t - 0xd4))); break;
+                    case 0xd9: { const n = b[i]; skip(1); text(n); break; }
+                    case 0xda: { const n = view.getUint16(i); skip(2); text(n); break; }
+                    case 0xdb: { const n = view.getUint32(i); skip(4); text(n); break; }
+                    case 0xdc: left += view.getUint16(i); skip(2); break;
+                    case 0xdd: left += view.getUint32(i); skip(4); break;
+                    case 0xde: left += view.getUint16(i) * 2; skip(2); break;
+                    case 0xdf: left += view.getUint32(i) * 2; skip(4); break;
+                    default: return false;
+                }
+            }
+            return i === end;
+        } catch (e) { return false; }
+    }
+
     function LocalSimSocket() {
         this.readyState = 0; // CONNECTING
         this.binaryType = 'blob';
@@ -883,6 +964,9 @@
             // rebuild a real ArrayBuffer here so the game's own msgpack decode sees what it expects.
             let data = evt.data;
             if (Array.isArray(data)) data = new Uint8Array(data).buffer;
+            if (typeof data === 'string') data = safeTextFrame(data);
+            else if (!(data instanceof ArrayBuffer) || !makePacketSafe(new Uint8Array(data))) data = null;
+            if (data === null) { console.warn('[evio-ext] a message from the lobby could not be read safely: dropped'); return; }
             activeSocket._dispatch('message', { data });
         } else if (evt.type === 'close') {
             activeSocket.readyState = 3;
