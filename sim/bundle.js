@@ -30328,6 +30328,9 @@ var EvioSim = (() => {
     }
     console.log(`[evio-local] ${session.sessionId} sent an unknown lobby intent: ${JSON.stringify(verb)}`);
   }
+  var _viewsOf = (frames, tick) => frames.map(() => Number(tick));
+  var _entryViews = (e2, key, fallback) => Array.isArray(e2[key]) && e2[key].length === e2.frames.length ? e2[key] : _viewsOf(e2.frames, fallback);
+  var _lastSubframes = (list2) => list2.length > MAX_SUBFRAMES_PER_TICK ? list2.slice(list2.length - MAX_SUBFRAMES_PER_TICK) : list2;
   function enqueueClientInput(session, decoded) {
     const clientTick = Number(decoded && decoded[4]);
     const frames = Array.isArray(decoded && decoded[5]) ? decoded[5] : [];
@@ -30364,7 +30367,15 @@ var EvioSim = (() => {
       if (CARRY_LATE_INPUT) {
         const carry = session._carryFrames || (session._carryFrames = []);
         carry.push(...frames);
-        if (carry.length > MAX_SUBFRAMES_PER_TICK) carry.splice(0, carry.length - MAX_SUBFRAMES_PER_TICK);
+        const views = session._carryViews || (session._carryViews = { fvst: [], fpvst: [] });
+        views.fvst.push(..._viewsOf(frames, decoded && decoded[2]));
+        views.fpvst.push(..._viewsOf(frames, decoded && decoded[0]));
+        if (carry.length > MAX_SUBFRAMES_PER_TICK) {
+          const over = carry.length - MAX_SUBFRAMES_PER_TICK;
+          carry.splice(0, over);
+          views.fvst.splice(0, over);
+          views.fpvst.splice(0, over);
+        }
         session._lookCarried = (session._lookCarried || 0) + _lookMag(frames);
       } else {
         lose("late-already-simulated");
@@ -30376,10 +30387,17 @@ var EvioSim = (() => {
       let at2 = q2.length - 1;
       while (at2 > 0 && q2[at2 - 1].clientTick >= clientTick) at2--;
       if (q2[at2].clientTick === clientTick) {
-        const merged = q2[at2].frames.concat(frames);
-        q2[at2] = { clientTick, frames: merged.length > MAX_SUBFRAMES_PER_TICK ? merged.slice(merged.length - MAX_SUBFRAMES_PER_TICK) : merged };
+        const e2 = q2[at2];
+        q2[at2] = {
+          clientTick,
+          vst: e2.vst,
+          frames: _lastSubframes(e2.frames.concat(frames)),
+          fvst: _lastSubframes(_entryViews(e2, "fvst", e2.vst).concat(_viewsOf(frames, decoded && decoded[2]))),
+          fpvst: _lastSubframes(_entryViews(e2, "fpvst", NaN).concat(_viewsOf(frames, decoded && decoded[0])))
+        };
       } else {
-        q2.splice(at2, 0, { clientTick, frames: frames.length > MAX_SUBFRAMES_PER_TICK ? frames.slice(frames.length - MAX_SUBFRAMES_PER_TICK) : frames });
+        const kept = _lastSubframes(frames);
+        q2.splice(at2, 0, { clientTick, vst: Number(decoded && decoded[2]), frames: kept, fvst: _viewsOf(kept, decoded && decoded[2]), fpvst: _viewsOf(kept, decoded && decoded[0]) });
       }
       session._reorderedInputs = (session._reorderedInputs || 0) + 1;
       return;
@@ -30487,11 +30505,12 @@ var EvioSim = (() => {
       noteClientTickPlayed(playerState);
       try {
         if (session._carryFrames && session._carryFrames.length) {
-          batch.frames = session._carryFrames.concat(batch.frames);
-          if (batch.frames.length > MAX_SUBFRAMES_PER_TICK) {
-            batch.frames = batch.frames.slice(-MAX_SUBFRAMES_PER_TICK);
-          }
+          const views = session._carryViews || { fvst: [], fpvst: [] };
+          batch.fvst = _lastSubframes(views.fvst.concat(_entryViews(batch, "fvst", batch.vst)));
+          batch.fpvst = _lastSubframes(views.fpvst.concat(_entryViews(batch, "fpvst", NaN)));
+          batch.frames = _lastSubframes(session._carryFrames.concat(batch.frames));
           session._carryFrames = [];
+          session._carryViews = null;
         }
         if (intermissionFreezeTicks() > 0) {
           for (const frame of batch.frames) foldInputFrameIntoSim(playerState, frame);

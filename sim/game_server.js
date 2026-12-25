@@ -8932,6 +8932,12 @@ function handleLobbyIntent(session, verb) {
   console.log(`[evio-local] ${session.sessionId} sent an unknown lobby intent: ${JSON.stringify(verb)}`);
 }
 
+// The two server ticks (older, newer) the shooter was seeing, once per sub-frame of a packet. They must stay next
+// to their sub-frames however the queue moves those: the shot's id and its lag-comp rewind come from them.
+const _viewsOf = (frames, tick) => frames.map(() => Number(tick));
+const _entryViews = (e, key, fallback) => (Array.isArray(e[key]) && e[key].length === e.frames.length ? e[key] : _viewsOf(e.frames, fallback));
+const _lastSubframes = (list) => (list.length > MAX_SUBFRAMES_PER_TICK ? list.slice(list.length - MAX_SUBFRAMES_PER_TICK) : list);
+
 function enqueueClientInput(session, decoded) {
   const clientTick = Number(decoded && decoded[4]);
   const frames = Array.isArray(decoded && decoded[5]) ? decoded[5] : [];
@@ -9003,7 +9009,13 @@ function enqueueClientInput(session, decoded) {
     if (CARRY_LATE_INPUT) {
       const carry = session._carryFrames || (session._carryFrames = []);
       carry.push(...frames);
-      if (carry.length > MAX_SUBFRAMES_PER_TICK) carry.splice(0, carry.length - MAX_SUBFRAMES_PER_TICK);
+      const views = session._carryViews || (session._carryViews = { fvst: [], fpvst: [] });
+      views.fvst.push(..._viewsOf(frames, decoded && decoded[2]));
+      views.fpvst.push(..._viewsOf(frames, decoded && decoded[0]));
+      if (carry.length > MAX_SUBFRAMES_PER_TICK) {
+        const over = carry.length - MAX_SUBFRAMES_PER_TICK;
+        carry.splice(0, over); views.fvst.splice(0, over); views.fpvst.splice(0, over);
+      }
       session._lookCarried = (session._lookCarried || 0) + _lookMag(frames);
     } else {
       lose("late-already-simulated");
@@ -9019,10 +9031,17 @@ function enqueueClientInput(session, decoded) {
     let at = q.length - 1;
     while (at > 0 && q[at - 1].clientTick >= clientTick) at--;
     if (q[at].clientTick === clientTick) {
-      const merged = q[at].frames.concat(frames);
-      q[at] = { clientTick, frames: merged.length > MAX_SUBFRAMES_PER_TICK ? merged.slice(merged.length - MAX_SUBFRAMES_PER_TICK) : merged };
+      const e = q[at];
+      q[at] = {
+        clientTick,
+        vst: e.vst,
+        frames: _lastSubframes(e.frames.concat(frames)),
+        fvst: _lastSubframes(_entryViews(e, "fvst", e.vst).concat(_viewsOf(frames, decoded && decoded[2]))),
+        fpvst: _lastSubframes(_entryViews(e, "fpvst", NaN).concat(_viewsOf(frames, decoded && decoded[0]))),
+      };
     } else {
-      q.splice(at, 0, { clientTick, frames: frames.length > MAX_SUBFRAMES_PER_TICK ? frames.slice(frames.length - MAX_SUBFRAMES_PER_TICK) : frames });
+      const kept = _lastSubframes(frames);
+      q.splice(at, 0, { clientTick, vst: Number(decoded && decoded[2]), frames: kept, fvst: _viewsOf(kept, decoded && decoded[2]), fpvst: _viewsOf(kept, decoded && decoded[0]) });
     }
     session._reorderedInputs = (session._reorderedInputs || 0) + 1;
     return;
@@ -9261,11 +9280,12 @@ function processBufferedTick(session, globalTick, sessions) {
       // arrived. They go FIRST so the ordering within the tick still runs oldest-to-newest, and the
       // carry is cleared unconditionally — leaving it queued would replay the same input every tick.
       if (session._carryFrames && session._carryFrames.length) {
-        batch.frames = session._carryFrames.concat(batch.frames);
-        if (batch.frames.length > MAX_SUBFRAMES_PER_TICK) {
-          batch.frames = batch.frames.slice(-MAX_SUBFRAMES_PER_TICK);
-        }
+        const views = session._carryViews || { fvst: [], fpvst: [] };
+        batch.fvst = _lastSubframes(views.fvst.concat(_entryViews(batch, "fvst", batch.vst)));
+        batch.fpvst = _lastSubframes(views.fpvst.concat(_entryViews(batch, "fpvst", NaN)));
+        batch.frames = _lastSubframes(session._carryFrames.concat(batch.frames));
         session._carryFrames = [];
+        session._carryViews = null;
       }
       // During the intermission the client's movement step bails on Qpjho15 (see the opcode 168 emit),
       // so the server must bail on exactly the same tick or it would walk the player somewhere the
