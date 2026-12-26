@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "EV.IO UI Enhancer",
-  "version": "4.0",
+  "version": "4.0.1",
   "minimum_chrome_version": "111",
   "description": "Adds a lobby browser, player-hosted custom lobbies and an optional, experimental WebGPU game client to ev.io.",
   "permissions": ["storage", "offscreen"],

@@ -1,9 +1,12 @@
 # Changelog
 
-## Next
+## 4.0.1
 
 **Fixes**
 
+- WebGPU accelerator: players you had looked away from no longer stay behind as ghosts: a body, a gun or a stretched
+  model where nobody is.
+- WebGPU accelerator: a dead player's arm or leg caught behind a wall comes free, instead of staying stretched.
 - WebGPU accelerator: guns with a skin (Soul LR and others) are held, aimed and carried where ev.io holds them, and skins with
   a glow no longer turn dark in shade.
 - WebGPU accelerator: spectating in first person shows the player's own weapon skin, not yours.

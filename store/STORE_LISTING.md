@@ -1,7 +1,7 @@
-# Chrome Web Store listing — EV.IO UI Enhancer 4.0
+# Chrome Web Store listing — EV.IO UI Enhancer 4.0.1
 
 Copy-paste material for the developer dashboard. Package: `node tools/package.mjs` →
-`dist/ev-io-ui-enhancer-4.0.zip`.
+`dist/ev-io-ui-enhancer-4.0.1.zip`.
 
 ## Name
 
@@ -51,7 +51,16 @@ ALSO
 
 Not affiliated with or endorsed by ev.io.
 
-## What's new in 4.0 (for the update notes)
+## What's new in 4.0.1 (for the update notes)
+
+Fixes for the experimental WebGPU accelerator:
+
+• No more ghost players, loose guns or stretched models where nobody is.
+• Weapon skins (Soul LR and others) are held, aimed and carried as in ev.io, and glowing skins no longer turn
+  dark in shade.
+• Spectating in first person shows the player's own weapon skin.
+
+## What was new in 4.0
 
 • New, experimental: the WebGPU accelerator, a game client written for speed. Off by default; turn it
   on in Settings → EV.IO UI Enhancer → Experimental Features.
