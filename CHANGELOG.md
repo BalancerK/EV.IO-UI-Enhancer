@@ -1,5 +1,13 @@
 # Changelog
 
+## Next
+
+**Fixes**
+
+- WebGPU accelerator: guns with a skin (Soul LR and others) are held, aimed and carried where ev.io holds them, and skins with
+  a glow no longer turn dark in shade.
+- WebGPU accelerator: spectating in first person shows the player's own weapon skin, not yours.
+
 ## 4.0
 
 **WebGPU accelerator (experimental, off by default)** — a new game client, written for speed, that
